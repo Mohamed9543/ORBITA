@@ -1,0 +1,43 @@
+{
+  "name": "orbita",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ORBITA — observatoire astronomique interactif (Next.js + Redis)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "redis": "docker compose up -d redis",
+    "seed": "node scripts/seed.mjs",
+    "fetch:ephemeris": "node scripts/fetch-ephemerides.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "@fontsource/spectral": "^5.3.1",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "ioredis": "^6.2.0",
+    "lucide-react": "^1.94.0",
+    "next": "^16.5.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "^4.3.3",
+    "@types/node": "^20.19.43",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "eslint": "^10.17.0",
+    "eslint-config-next": "^16.5.2",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+/* ORBITA design tokens — observatory night lighting. */
+@theme {
+  --color-sky: #060a14;
+  --color-dome: #0d1322;
+  --color-dome-2: #121a2d;
+  --color-rule: #222b42;
+  --color-rule-strong: #34405f;
+  --color-star: #e7eaf3;
+  --color-haze: #8a93ab;
+  --color-dim: #5d6680;
+  --color-veille: #f2b45e;
+  --color-veille-soft: #f2b45e26;
+  --color-orbit: #6f8cc9;
+  --color-alert: #ff8f70;
+  --color-ok: #8fd6a8;
+
+  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Spectral", ui-serif, Georgia, serif;
+
+  /* Type scale (1.2 minor third), 15px base */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.35rem;
+  --text-2xl: 1.62rem;
+  --text-3xl: 2.25rem;
+  --text-4xl: 3.1rem;
+
+  --radius-panel: 14px;
+  --radius-control: 8px;
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+:root {
+  color-scheme: dark;
+  --panel-bg: color-mix(in oklab, var(--color-dome) 88%, transparent);
+}
+
+html,
+body {
+  height: 100%;
+  background: var(--color-sky);
+  color: var(--color-star);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  overflow: hidden;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* A panel floats over the scene: solid enough to read, quiet enough to recede. */
+.panel {
+  background: var(--panel-bg);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-panel);
+  backdrop-filter: blur(10px);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-veille);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-veille-soft);
+}
+
+/* Thin, dark scrollbars inside panels */
+.scroll-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-rule-strong) transparent;
+}
+
+/* Range input used by the time ribbon: the track is drawn by the component. */
+input[type="range"].ribbon {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  width: 100%;
+  height: 40px;
+  cursor: ew-resize;
+}
+input[type="range"].ribbon::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 3px;
+  height: 34px;
+  border-radius: 2px;
+  background: var(--color-veille);
+  box-shadow: 0 0 0 4px #f2b45e22;
+}
+input[type="range"].ribbon::-moz-range-thumb {
+  width: 3px;
+  height: 34px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--color-veille);
+}
+input[type="range"].ribbon:focus-visible {
+  outline: none;
+}
+input[type="range"].ribbon:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--color-veille-soft), 0 0 0 6px var(--color-veille);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,27 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: orbita-redis
+    # Host port 6380 avoids clashing with another local Redis on 6379.
+    ports:
+      - "6380:6379"
+    # AOF persistence: saved objects and the ephemeris index survive a restart.
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    volumes:
+      - orbita-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # Optional GUI for the demo: `docker compose --profile inspect up -d`, then http://localhost:5540
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: orbita-redisinsight
+    profiles: ["inspect"]
+    ports:
+      - "5540:5540"
+
+volumes:
+  orbita-redis-data:
