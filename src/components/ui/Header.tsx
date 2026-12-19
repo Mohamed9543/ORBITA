@@ -1,63 +1,113 @@
 "use client";
+import { Database, Moon, Orbit, Scale, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useI18n, usePrefs } from "@/components/providers/Preferences";
+import { LOCALES } from "@/i18n";
 import { useRedisHealth } from "@/lib/client/hooks";
 
+/** Routes are kept as they were (/comparer, /donnees) so existing links and the demo script still work. */
 const NAV = [
-  { href: "/", label: "Système solaire", short: "Système" },
-  { href: "/comparer", label: "Comparer", short: "Comparer" },
-  { href: "/donnees", label: "Données & Redis", short: "Redis" },
-];
+  { href: "/", key: "observatory", Icon: Orbit },
+  { href: "/comparer", key: "compare", Icon: Scale },
+  { href: "/donnees", key: "data", Icon: Database },
+] as const;
 
 export function Header() {
   const path = usePathname();
   const redisUp = useRedisHealth();
+  const { t } = useI18n();
   return (
-    <header className="pointer-events-auto relative z-30 flex h-14 items-center gap-3 border-b sm:gap-6 border-rule/70 bg-sky/80 px-4 backdrop-blur-md sm:px-6">
-      <Link href="/" className="flex items-baseline gap-2" aria-label="ORBITA, accueil">
+    <header className="theme-fade relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-page px-3 sm:gap-5 sm:px-5">
+      <Link href="/" aria-label={t.nav.home} className="flex shrink-0 items-center gap-2.5 rounded-control pr-1">
         <Mark />
-        <span className="font-serif text-base tracking-[0.12em] text-star sm:text-xl sm:tracking-[0.18em]">ORBITA</span>
+        <span className="hidden font-serif text-lg tracking-[0.22em] text-fg min-[400px]:inline sm:text-xl">ORBITA</span>
       </Link>
-      <nav aria-label="Modes d'exploration" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-        {NAV.map((n) => {
-          const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
-          return (
-            <Link
-              key={n.href}
-              href={n.href}
-              aria-current={active ? "page" : undefined}
-              className={`whitespace-nowrap rounded-control px-3 py-1.5 text-sm transition-colors ${
-                active ? "bg-dome-2 text-star" : "text-haze hover:text-star"
-              }`}
-            >
-              <span className="hidden sm:inline">{n.label}</span>
-              <span className="sm:hidden">{n.short}</span>
-            </Link>
-          );
-        })}
+
+      <nav aria-label={t.nav.label} className="flex min-w-0 flex-1 justify-center sm:justify-start">
+        <ul className="flex items-center gap-0.5 rounded-control sm:gap-1">
+          {NAV.map(({ href, key, Icon }) => {
+            const active = href === "/" ? path === "/" : path.startsWith(href);
+            const label = t.nav[key];
+            return (
+              <li key={href}>
+                <Link
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  title={label}
+                  className={`relative flex h-9 items-center gap-2 rounded-control px-2.5 text-sm transition-colors sm:px-3 ${
+                    active ? "bg-raised text-fg" : "text-fg-2 hover:text-fg"
+                  }`}
+                >
+                  <Icon size={16} aria-hidden className={active ? "text-accent" : ""} />
+                  <span className="max-sm:sr-only">{label}</span>
+                  {active && <span aria-hidden className="absolute inset-x-3 -bottom-[11px] h-0.5 rounded-full bg-accent" />}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       </nav>
+
       <Link
         href="/donnees"
-        className="hidden items-center gap-2 text-sm text-haze hover:text-star sm:flex"
-        title="État de la connexion Redis"
+        title={t.redisStatus.title}
+        className="hidden items-center gap-2 rounded-control px-2 py-1 text-xs text-fg-2 transition-colors hover:text-fg lg:flex"
       >
-        <span
-          aria-hidden
-          className={`h-2 w-2 rounded-full ${redisUp === null ? "bg-dim" : redisUp ? "bg-ok" : "bg-alert"}`}
-        />
-        {redisUp === null ? "Redis…" : redisUp ? "Redis connecté" : "Redis hors ligne"}
+        <span aria-hidden className={`h-2 w-2 rounded-full ${redisUp === null ? "bg-muted" : redisUp ? "bg-ok" : "bg-alert"}`} />
+        {redisUp === null ? t.redisStatus.checking : redisUp ? t.redisStatus.up : t.redisStatus.down}
       </Link>
+
+      <PrefsControls />
     </header>
   );
 }
 
-/** Logo: an orbit ellipse crossing a planet — drawn, not an icon-font glyph. */
+/** Theme toggle and language switch, grouped at the end of the header. Both expose their current state. */
+function PrefsControls() {
+  const { locale, setLocale, theme, setTheme } = usePrefs();
+  const { t } = useI18n();
+  const toLight = theme === "dark";
+  return (
+    <div role="group" aria-label={t.prefs.label} className="flex shrink-0 items-center gap-1 sm:gap-2">
+      <div role="group" aria-label={t.prefs.language} className="inline-flex rounded-control border border-line bg-raised p-0.5">
+        {LOCALES.map((l) => (
+          <button
+            key={l}
+            type="button"
+            lang={l}
+            aria-pressed={locale === l}
+            aria-label={t.prefs.languages[l]}
+            title={t.prefs.languages[l]}
+            onClick={() => locale !== l && setLocale(l)}
+            className={`h-7 min-w-8 rounded-[6px] px-1.5 text-xs font-medium uppercase tracking-wide transition-colors ${
+              locale === l ? "bg-surface text-fg shadow-sm" : "text-fg-2 hover:text-fg"
+            }`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => setTheme(toLight ? "light" : "dark")}
+        aria-label={toLight ? t.prefs.toLight : t.prefs.toDark}
+        title={toLight ? t.prefs.toLight : t.prefs.toDark}
+        className="flex h-9 w-9 items-center justify-center rounded-control text-fg-2 transition-colors hover:bg-raised hover:text-fg"
+      >
+        {toLight ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}
+      </button>
+    </div>
+  );
+}
+
+/** Logo: a planet on an inclined orbit with a small moon. Drawn in SVG, coloured by the theme tokens. */
 function Mark() {
   return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden className="translate-y-[3px]">
-      <ellipse cx="11" cy="11" rx="10" ry="4.2" transform="rotate(-24 11 11)" fill="none" stroke="#6f8cc9" strokeWidth="1.2" />
-      <circle cx="11" cy="11" r="3.4" fill="#f2b45e" />
-      <circle cx="19.3" cy="7.6" r="1.4" fill="#e7eaf3" />
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden className="shrink-0">
+      <ellipse cx="13" cy="13" rx="11.5" ry="4.6" transform="rotate(-24 13 13)" fill="none" stroke="var(--color-orbit)" strokeWidth="1.2" />
+      <circle cx="13" cy="13" r="4.2" fill="var(--color-accent)" />
+      <circle cx="22.6" cy="8.9" r="1.6" fill="var(--color-fg)" />
     </svg>
   );
 }

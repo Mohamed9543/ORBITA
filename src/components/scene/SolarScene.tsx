@@ -1,33 +1,32 @@
 "use client";
-import {
-  CameraControls,
-  useProgress,
-  useTexture,
-} from "@react-three/drei";
+import { CameraControls, useProgress, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import {
-  BODIES,
-  BODY_BY_ID,
-  PLANET_IDS,
-  type Body,
-  type BodyId,
-  type PlanetId,
-} from "@/lib/bodies";
+import { BODIES, BODY_BY_ID, PLANET_IDS, type Body, type BodyId, type PlanetId } from "@/lib/bodies";
 import { osculatingOrbit, type Vec3 } from "@/lib/ephemeris";
 import { ephemeris } from "@/lib/client/ephemeris-client";
 import { timeStore } from "@/lib/client/time-store";
 import { overviewRadius, toOverview } from "@/lib/scale";
-import { labelNodes, scenePositions, sceneVisible } from "./scene-state";
+import { useI18n } from "@/components/providers/Preferences";
+import { labelNodes, sceneApi, scenePositions, sceneVisible, type Insets } from "./scene-state";
 
 type Props = {
   selected: BodyId | null;
   onSelect: (id: BodyId) => void;
   resetSignal: number;
   reducedMotion: boolean;
+  /** Canvas area hidden by panels: the camera centres and fits the scene in what remains. */
+  insets: Insets;
 };
 
+const SPACE = "#060a14";
+
+/**
+ * The 3D overview. Positions are the interpolated JPL vectors passed through the display transform of
+ * src/lib/scale.ts; nothing here changes a scientific value. Theme changes never touch this tree:
+ * the space viewport is dark in both themes, so no texture, geometry or camera is recreated.
+ */
 export default function SolarScene(props: Props) {
   return (
     <>
@@ -40,35 +39,20 @@ export default function SolarScene(props: Props) {
           gl.toneMappingExposure = 1.05;
         }}
       >
-        <color attach="background" args={["#060a14"]} />
-        <ambientLight intensity={0.07} />
+        <color attach="background" args={[SPACE]} />
+        <ambientLight intensity={0.09} />
         {/* The Sun is the only real light source: decay 0 keeps outer planets readable in the compressed scale. */}
-        <pointLight
-          position={[0, 0, 0]}
-          intensity={2.8}
-          decay={0}
-          color="#fff4e6"
-        />
+        <pointLight position={[0, 0, 0]} intensity={2.9} decay={0} color="#fff4e6" />
         <Suspense fallback={null}>
           <Starfield />
           <Sun onSelect={props.onSelect} />
           {PLANET_IDS.map((id) => (
-            <Planet
-              key={id}
-              body={BODY_BY_ID[id]}
-              selected={props.selected === id}
-              onSelect={props.onSelect}
-              reducedMotion={props.reducedMotion}
-            />
+            <Planet key={id} body={BODY_BY_ID[id]} selected={props.selected === id} onSelect={props.onSelect} reducedMotion={props.reducedMotion} />
           ))}
         </Suspense>
         <Orbits selected={props.selected} />
-        <LabelProjector />
-        <CameraRig
-          selected={props.selected}
-          resetSignal={props.resetSignal}
-          reducedMotion={props.reducedMotion}
-        />
+        <LabelProjector selected={props.selected} />
+        <CameraRig selected={props.selected} resetSignal={props.resetSignal} reducedMotion={props.reducedMotion} insets={props.insets} />
       </Canvas>
       <SceneLabels selected={props.selected} onSelect={props.onSelect} />
       <LoadingOverlay />
@@ -76,16 +60,14 @@ export default function SolarScene(props: Props) {
   );
 }
 
-/** DOM overlay (not drei <Html>: an <Html> inside a Suspense fallback crashes when it unmounts). */
+/** DOM overlay (not drei <Html>: each <Html> mounts its own React root, which React 19 refuses to unmount mid-render). */
 function LoadingOverlay() {
   const { active, progress } = useProgress();
+  const { t } = useI18n();
   if (!active) return null;
   return (
-    <p
-      role="status"
-      className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-haze"
-    >
-      Chargement des textures… {Math.round(progress)} %
+    <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-space-fg/70">
+      {t.scene.textures(Math.round(progress))}
     </p>
   );
 }
@@ -94,7 +76,7 @@ function LoadingOverlay() {
 const srgb = (t: THREE.Texture | THREE.Texture[]) => {
   for (const x of [t].flat()) {
     x.colorSpace = THREE.SRGBColorSpace;
-    x.anisotropy = 4;
+    x.anisotropy = 8;
   }
 };
 
@@ -104,12 +86,7 @@ function Starfield() {
     <mesh scale={-1}>
       <sphereGeometry args={[1500, 48, 48]} />
       {/* Dimmed so the sky never competes with the planets */}
-      <meshBasicMaterial
-        map={tex}
-        color="#5d6680"
-        side={THREE.FrontSide}
-        depthWrite={false}
-      />
+      <meshBasicMaterial map={tex} color="#5d6680" side={THREE.FrontSide} depthWrite={false} />
     </mesh>
   );
 }
@@ -121,8 +98,8 @@ function useGlowTexture() {
     const g = c.getContext("2d")!;
     const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
     grad.addColorStop(0, "rgba(255,214,150,0.55)");
-    grad.addColorStop(0.25, "rgba(255,170,80,0.18)");
-    grad.addColorStop(0.6, "rgba(255,140,60,0.04)");
+    grad.addColorStop(0.25, "rgba(255,170,80,0.16)");
+    grad.addColorStop(0.6, "rgba(255,140,60,0.035)");
     grad.addColorStop(1, "rgba(255,140,60,0)");
     g.fillStyle = grad;
     g.fillRect(0, 0, 256, 256);
@@ -132,12 +109,18 @@ function useGlowTexture() {
   }, []);
 }
 
+const pointer = {
+  onPointerOver: () => (document.body.style.cursor = "pointer"),
+  onPointerOut: () => (document.body.style.cursor = ""),
+};
+
 function Sun({ onSelect }: { onSelect: (id: BodyId) => void }) {
   const body = BODY_BY_ID.sun;
   const tex = useTexture(body.texture, srgb);
   const glow = useGlowTexture();
   const mesh = useRef<THREE.Mesh>(null);
   const r = overviewRadius(body);
+  useEffect(() => () => glow.dispose(), [glow]);
   useFrame((_, dt) => {
     if (mesh.current) mesh.current.rotation.y += dt * 0.02;
   });
@@ -149,19 +132,13 @@ function Sun({ onSelect }: { onSelect: (id: BodyId) => void }) {
           e.stopPropagation();
           onSelect("sun");
         }}
-        onPointerOver={() => (document.body.style.cursor = "pointer")}
-        onPointerOut={() => (document.body.style.cursor = "")}
+        {...pointer}
       >
         <sphereGeometry args={[r, 64, 64]} />
         <meshBasicMaterial map={tex} color="#ffe3b8" toneMapped={false} />
       </mesh>
-      <sprite scale={[r * 6.5, r * 6.5, 1]}>
-        <spriteMaterial
-          map={glow}
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-          transparent
-        />
+      <sprite scale={[r * 6, r * 6, 1]}>
+        <spriteMaterial map={glow} blending={THREE.AdditiveBlending} depthWrite={false} transparent />
       </sprite>
     </group>
   );
@@ -170,17 +147,7 @@ function Sun({ onSelect }: { onSelect: (id: BodyId) => void }) {
 const tmpAu: Vec3 = [0, 0, 0];
 const tmpScene: Vec3 = [0, 0, 0];
 
-function Planet({
-  body,
-  selected,
-  onSelect,
-  reducedMotion,
-}: {
-  body: Body;
-  selected: boolean;
-  onSelect: (id: BodyId) => void;
-  reducedMotion: boolean;
-}) {
+function Planet({ body, selected, onSelect, reducedMotion }: { body: Body; selected: boolean; onSelect: (id: BodyId) => void; reducedMotion: boolean }) {
   const id = body.id as PlanetId;
   const group = useRef<THREE.Group>(null);
   const spin = useRef<THREE.Mesh>(null);
@@ -208,19 +175,17 @@ function Planet({
     }
     // Spin with simulated time, capped so fast playback does not strobe (rotation is illustrative).
     if (spin.current && !reducedMotion) {
-      const simDt =
-        lastT.current === null ? 0 : (t - lastT.current) / 3_600_000;
+      const simDt = lastT.current === null ? 0 : (t - lastT.current) / 3_600_000;
       const ideal = (simDt / body.rotationHours) * Math.PI * 2;
       const cap = dt * 0.6;
-      spin.current.rotation.y +=
-        Math.max(-cap, Math.min(cap, ideal)) ||
-        dt * 0.05 * Math.sign(body.rotationHours);
+      spin.current.rotation.y += Math.max(-cap, Math.min(cap, ideal)) || dt * 0.05 * Math.sign(body.rotationHours);
     }
     lastT.current = t;
   });
 
-  // Axial tilt (obliquity) applied around the scene's X axis: orientation of the pole is indicative.
+  // Axial tilt (obliquity) applied around the scene's Z axis: the orientation of the pole is indicative.
   const tilt = THREE.MathUtils.degToRad(body.obliquityDeg ?? 0);
+  const giant = r > 1;
 
   return (
     <group ref={group} visible={false}>
@@ -231,13 +196,12 @@ function Planet({
             e.stopPropagation();
             onSelect(id);
           }}
-          onPointerOver={() => (document.body.style.cursor = "pointer")}
-          onPointerOut={() => (document.body.style.cursor = "")}
+          {...pointer}
         >
-          <sphereGeometry args={[r, 48, 48]} />
-          <meshStandardMaterial map={tex} roughness={0.95} metalness={0} />
+          <sphereGeometry args={[r, giant ? 96 : 64, giant ? 96 : 64]} />
+          <meshStandardMaterial map={tex} roughness={id === "earth" ? 0.75 : 0.95} metalness={0} />
         </mesh>
-        {id === "earth" && <EarthLayers r={r} />}
+        {id === "earth" && <EarthLayers r={r} reducedMotion={reducedMotion} />}
         {id === "saturn" && <SaturnRings r={r} />}
       </group>
       {selected && <SelectionRing r={id === "saturn" ? r * 1.6 : r} />}
@@ -245,11 +209,11 @@ function Planet({
   );
 }
 
-function EarthLayers({ r }: { r: number }) {
+function EarthLayers({ r, reducedMotion }: { r: number; reducedMotion: boolean }) {
   const clouds = useTexture("/textures/2k_earth_clouds.jpg");
   const ref = useRef<THREE.Mesh>(null);
   useFrame((_, dt) => {
-    if (ref.current) ref.current.rotation.y += dt * 0.01;
+    if (ref.current && !reducedMotion) ref.current.rotation.y += dt * 0.012;
   });
   const atmosphere = useMemo(
     () =>
@@ -269,25 +233,21 @@ function EarthLayers({ r }: { r: number }) {
           uniform vec3 color;
           varying vec3 vNormal;
           void main() {
-            float rim = pow(0.62 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);
-            gl_FragColor = vec4(color, clamp(rim, 0.0, 1.0) * 0.55);
+            float rim = pow(0.64 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);
+            gl_FragColor = vec4(color, clamp(rim, 0.0, 1.0) * 0.5);
           }`,
       }),
     [],
   );
+  useEffect(() => () => atmosphere.dispose(), [atmosphere]);
   return (
     <>
-      <mesh ref={ref} scale={1.012}>
-        <sphereGeometry args={[r, 48, 48]} />
-        <meshStandardMaterial
-          alphaMap={clouds}
-          transparent
-          opacity={0.45}
-          color="#ffffff"
-          depthWrite={false}
-        />
+      {/* Cloud layer: the cloud map drives opacity, lit by the Sun like the surface. */}
+      <mesh ref={ref} scale={1.014}>
+        <sphereGeometry args={[r, 64, 64]} />
+        <meshStandardMaterial alphaMap={clouds} transparent opacity={0.7} color="#ffffff" roughness={1} depthWrite={false} />
       </mesh>
-      <mesh scale={1.09} material={atmosphere}>
+      <mesh scale={1.08} material={atmosphere}>
         <sphereGeometry args={[r, 48, 48]} />
       </mesh>
     </>
@@ -300,7 +260,7 @@ function SaturnRings({ r }: { r: number }) {
   const geometry = useMemo(() => {
     const inner = r * 1.24;
     const outer = r * 2.27;
-    const g = new THREE.RingGeometry(inner, outer, 160, 1);
+    const g = new THREE.RingGeometry(inner, outer, 192, 1);
     // Map the texture radially: u = 0 at the inner edge, 1 at the outer edge.
     const pos = g.attributes.position;
     const uv = g.attributes.uv;
@@ -311,15 +271,11 @@ function SaturnRings({ r }: { r: number }) {
     }
     return g;
   }, [r]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]}>
-      <meshStandardMaterial
-        map={tex}
-        transparent
-        side={THREE.DoubleSide}
-        roughness={1}
-        depthWrite={false}
-      />
+      {/* Slight emissive floor keeps the unlit side of the rings legible without looking self-lit. */}
+      <meshStandardMaterial map={tex} transparent side={THREE.DoubleSide} roughness={1} depthWrite={false} emissive="#3a3226" emissiveIntensity={0.25} />
     </mesh>
   );
 }
@@ -331,12 +287,7 @@ function SelectionRing({ r }: { r: number }) {
   return (
     <mesh ref={ref}>
       <ringGeometry args={[r * 1.5, r * 1.52, 128]} />
-      <meshBasicMaterial
-        color="#f2b45e"
-        transparent
-        opacity={0.45}
-        toneMapped={false}
-      />
+      <meshBasicMaterial color="#f2b45e" transparent opacity={0.45} toneMapped={false} />
     </mesh>
   );
 }
@@ -344,29 +295,47 @@ function SelectionRing({ r }: { r: number }) {
 /** Label height above each body's centre, in scene units. */
 const labelOffset = (b: Body) => overviewRadius(b) * (b.id === "sun" ? 1.25 : b.id === "saturn" ? 1.6 : 1.35);
 
-/** Projects every label onto the screen each frame. Labels are plain DOM nodes outside the canvas. */
+/**
+ * Label priority when two labels would overlap on screen: the selection first, then the Sun, then
+ * the planets most visitors look for. Lower-priority labels are hidden, never moved off their body.
+ */
+const PRIORITY: BodyId[] = ["sun", "earth", "jupiter", "saturn", "mars", "venus", "uranus", "neptune", "mercury"];
 const labelTmp = new THREE.Vector3();
+const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
 
-function LabelProjector() {
-  const v = labelTmp;
+function LabelProjector({ selected }: { selected: BodyId | null }) {
+  const order = useMemo(() => (selected ? [selected, ...PRIORITY.filter((id) => id !== selected)] : PRIORITY), [selected]);
   useFrame(({ camera, size }) => {
-    for (const b of BODIES) {
-      const el = labelNodes.get(b.id);
-      const p = scenePositions.get(b.id);
+    placed.length = 0;
+    for (const id of order) {
+      const el = labelNodes.get(id);
+      const p = scenePositions.get(id);
       if (!el || !p) continue;
-      v.copy(p);
-      v.y += labelOffset(b);
+      const v = labelTmp.copy(p);
+      v.y += labelOffset(BODY_BY_ID[id]);
       v.project(camera);
-      const shown = sceneVisible.get(b.id) !== false && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
+      let shown = sceneVisible.get(id) !== false && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+      if (shown) {
+        const x = ((v.x + 1) / 2) * size.width;
+        const y = ((1 - v.y) / 2) * size.height;
+        const w = el.offsetWidth / 2 + 3;
+        const h = el.offsetHeight / 2 + 2;
+        const box = { x0: x - w, y0: y - h, x1: x + w, y1: y + h };
+        shown = !placed.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0);
+        if (shown) {
+          placed.push(box);
+          el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+        }
+      }
       el.style.visibility = shown ? "visible" : "hidden";
-      if (shown) el.style.transform = `translate(${((v.x + 1) / 2) * size.width}px, ${((1 - v.y) / 2) * size.height}px) translate(-50%, -50%)`;
     }
   });
   return null;
 }
 
-/** Clickable planet names over the scene (mouse shortcut; the accessible list is the explorer). */
+/** Clickable planet names over the scene (a mouse shortcut; the accessible path is the explorer list). */
 function SceneLabels({ selected, onSelect }: { selected: BodyId | null; onSelect: (id: BodyId) => void }) {
+  const { bodies } = useI18n();
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
       {BODIES.map((b) => (
@@ -379,12 +348,12 @@ function SceneLabels({ selected, onSelect }: { selected: BodyId | null; onSelect
           type="button"
           tabIndex={-1}
           onClick={() => onSelect(b.id)}
-          style={{ visibility: "hidden" }}
+          style={{ visibility: "hidden", textShadow: b.id === selected ? undefined : "0 1px 3px #000c" }}
           className={`pointer-events-auto absolute left-0 top-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs transition-colors ${
-            b.id === selected ? "bg-veille text-sky" : "text-star/80 hover:text-star"
+            b.id === selected ? "bg-[#f2b45e] font-medium text-[#0b0f19]" : "text-space-fg/80 hover:text-space-fg"
           }`}
         >
-          {b.name}
+          {bodies[b.id].name}
         </button>
       ))}
     </div>
@@ -397,15 +366,8 @@ function Orbits({ selected }: { selected: BodyId | null }) {
     () =>
       PLANET_IDS.map(() => {
         const geo = new THREE.BufferGeometry();
-        geo.setAttribute(
-          "position",
-          new THREE.BufferAttribute(new Float32Array(257 * 3), 3),
-        );
-        const mat = new THREE.LineBasicMaterial({
-          color: "#6f8cc9",
-          transparent: true,
-          opacity: 0.32,
-        });
+        geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(257 * 3), 3));
+        const mat = new THREE.LineBasicMaterial({ color: "#6f8cc9", transparent: true, opacity: 0.34 });
         return new THREE.Line(geo, mat);
       }),
     [],
@@ -413,24 +375,13 @@ function Orbits({ selected }: { selected: BodyId | null }) {
   const lastT = useRef<number>(Number.NaN);
   const lastRequests = useRef(-1);
   const incomplete = useRef(true);
-  useEffect(
-    () => () =>
-      lines.forEach(
-        (l) => (l.geometry.dispose(), (l.material as THREE.Material).dispose()),
-      ),
-    [lines],
-  );
+  useEffect(() => () => lines.forEach((l) => (l.geometry.dispose(), (l.material as THREE.Material).dispose())), [lines]);
 
   useFrame(() => {
     const t = timeStore.get().t;
     const req = ephemeris.status.requests;
     // Rebuild after 60 simulated days, on new data, or while some orbit still waits for its data.
-    if (
-      Math.abs(t - lastT.current) < 60 * 86_400_000 &&
-      req === lastRequests.current &&
-      !incomplete.current
-    )
-      return;
+    if (Math.abs(t - lastT.current) < 60 * 86_400_000 && req === lastRequests.current && !incomplete.current) return;
     lastT.current = t;
     lastRequests.current = req;
     incomplete.current = false;
@@ -453,11 +404,12 @@ function Orbits({ selected }: { selected: BodyId | null }) {
     });
   });
 
+  // The selected orbit is drawn in the accent colour; the others recede while a planet is in focus.
   useEffect(() => {
     PLANET_IDS.forEach((id, i) => {
       const m = lines[i].material as THREE.LineBasicMaterial;
       m.color.set(id === selected ? "#f2b45e" : "#6f8cc9");
-      m.opacity = id === selected ? 0.8 : 0.32;
+      m.opacity = id === selected ? 0.85 : selected ? 0.2 : 0.34;
     });
   }, [selected, lines]);
 
@@ -470,66 +422,78 @@ function Orbits({ selected }: { selected: BodyId | null }) {
   );
 }
 
-const HOME = {
-  pos: new THREE.Vector3(0, 62, 92),
-  target: new THREE.Vector3(0, 0, 0),
-};
+/** Overview direction: above the ecliptic, ~34° elevation. Distance is computed to fit the free area. */
+const HOME_DIR = new THREE.Vector3(0, 62, 92).normalize();
+const SYSTEM_RADIUS = 57; // Neptune's orbit in overview units, plus a margin
+const HALF_FOV = THREE.MathUtils.degToRad(21);
 
-function CameraRig({
-  selected,
-  resetSignal,
-  reducedMotion,
-}: {
-  selected: BodyId | null;
-  resetSignal: number;
-  reducedMotion: boolean;
-}) {
+/** Close-up distance per body, in multiples of its display radius. */
+const FRAMING: Partial<Record<BodyId, number>> = { sun: 5.5, saturn: 6.4, jupiter: 4.2, earth: 4.4 };
+const ELEVATION: Partial<Record<BodyId, number>> = { saturn: 0.62 }; // look down on the rings
+
+function CameraRig({ selected, resetSignal, reducedMotion, insets }: { selected: BodyId | null; resetSignal: number; reducedMotion: boolean; insets: Insets }) {
   const controls = useRef<CameraControls>(null);
   const followUntil = useRef(0);
-  // Portrait screens: back the overview camera off so Neptune's orbit still fits the width.
-  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
-  const homeK = aspect < 1.2 ? Math.min(2.4, 1.2 / aspect) : 1;
   const last = useRef(new THREE.Vector3());
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const size = useThree((s) => s.size);
 
+  // Centre the projection on the free area between the panels (no layout jump, labels follow).
+  const freeW = Math.max(120, size.width - insets.left - insets.right);
+  const freeH = Math.max(120, size.height - insets.top - insets.bottom);
+  const dx = (insets.left - insets.right) / 2;
+  const dy = (insets.top - insets.bottom) / 2;
+  useEffect(() => {
+    camera.setViewOffset(size.width, size.height, -dx, -dy, size.width, size.height);
+    camera.updateProjectionMatrix();
+  }, [camera, size.width, size.height, dx, dy]);
+
+  // Distance that fits Neptune's orbit inside the free area (the orbit plane is seen at ~34°).
+  const homeDist = useMemo(() => {
+    const k = size.height / Math.tan(HALF_FOV);
+    const byW = (SYSTEM_RADIUS * k) / freeW;
+    const byH = (SYSTEM_RADIUS * 0.62 * k) / freeH;
+    // Extra margin in portrait: the near side of the tilted orbits is magnified by perspective.
+    return Math.min(560, Math.max(70, byW, byH) * (freeH > freeW ? 1.3 : 1.1));
+  }, [size.height, freeW, freeH]);
+
+  useEffect(() => {
+    sceneApi.zoom = (factor) => {
+      const c = controls.current;
+      if (c) void c.dollyTo(THREE.MathUtils.clamp(c.distance * factor, 0.8, 600), !reducedMotion);
+    };
+  }, [reducedMotion]);
+
+  // Frame the overview or the selected body. Re-runs when the free area changes so framing stays right.
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
     const smooth = !reducedMotion;
     if (!selected) {
-      void c.setLookAt(HOME.pos.x * homeK, HOME.pos.y * homeK, HOME.pos.z * homeK, 0, 0, 0, smooth);
+      const p = HOME_DIR.clone().multiplyScalar(homeDist);
+      void c.setLookAt(p.x, p.y, p.z, 0, 0, 0, smooth);
       return;
     }
     const target = scenePositions.get(selected) ?? new THREE.Vector3();
-    const body = BODIES.find((b) => b.id === selected)!;
-    const dist = Math.max(
-      overviewRadius(body) * (selected === "sun" ? 6 : selected === "saturn" ? 13 : 10),
-      2.2,
-    );
+    const body = BODY_BY_ID[selected];
+    // Fit by the narrower side of the free area so the body never ends up behind a panel.
+    const fit = Math.max(1, size.height / freeH, (size.height / freeW) * 1.25);
+    const dist = Math.max(overviewRadius(body) * (FRAMING[selected] ?? 5) * fit, 1.6);
     // Approach from the Sun-lit side, slightly above the ecliptic.
-    const dir =
-      target.lengthSq() > 0
-        ? target.clone().normalize().multiplyScalar(-1)
-        : new THREE.Vector3(0, 0, 1);
-    dir
-      .applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.55)
-      .setY(0.42)
-      .normalize();
+    const dir = target.lengthSq() > 0 ? target.clone().normalize().multiplyScalar(-1) : new THREE.Vector3(0, 0, 1);
+    dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.55).setY(ELEVATION[selected] ?? 0.38).normalize();
     const cam = target.clone().addScaledVector(dir, dist);
     void c.setLookAt(cam.x, cam.y, cam.z, target.x, target.y, target.z, smooth);
     last.current.copy(target);
     followUntil.current = performance.now() + (smooth ? 900 : 0);
-  }, [selected, resetSignal, reducedMotion, homeK]);
+    // The free area is read through homeDist/fit; resetSignal re-frames on demand.
+  }, [selected, resetSignal, reducedMotion, homeDist, size.height, freeW, freeH]);
 
   // Keep the selected body centred while time runs (after the focus transition has settled).
+  // Only the delta is applied, so a manual orbit around the planet is preserved.
   useFrame(() => {
     const c = controls.current;
-    if (
-      !c ||
-      !selected ||
-      selected === "sun" ||
-      performance.now() < followUntil.current
-    )
-      return;
+    if (!c || !selected || selected === "sun" || performance.now() < followUntil.current) return;
     const p = scenePositions.get(selected);
     if (!p || p.distanceToSquared(last.current) === 0) return;
     const d = p.clone().sub(last.current);
@@ -539,14 +503,5 @@ function CameraRig({
     void c.setLookAt(pos.x, pos.y, pos.z, tgt.x, tgt.y, tgt.z, false);
   });
 
-  return (
-    <CameraControls
-      ref={controls}
-      makeDefault
-      minDistance={0.8}
-      maxDistance={400}
-      smoothTime={0.55}
-      dollySpeed={0.6}
-    />
-  );
+  return <CameraControls ref={controls} makeDefault minDistance={0.8} maxDistance={600} smoothTime={reducedMotion ? 0 : 0.6} dollySpeed={0.6} />;
 }

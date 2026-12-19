@@ -2,9 +2,10 @@
 import { Search, Star, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { BODIES, type BodyId } from "@/lib/bodies";
+import { matchesBody } from "@/i18n";
+import { useI18n } from "@/components/providers/Preferences";
 import { BodyThumb } from "@/components/ui/BodyThumb";
-
-const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+import { IconButton, Segmented } from "@/components/ui/controls";
 
 type Props = {
   selected: BodyId | null;
@@ -15,81 +16,82 @@ type Props = {
   onClose?: () => void;
 };
 
-/** Planet Explorer: the accessible mirror of the 3D scene. Everything the canvas does is reachable here. */
+/**
+ * Planet explorer: the accessible mirror of the 3D scene. Bodies stay in heliocentric order
+ * (Sun, then planets by distance); search matches English and French names.
+ */
 export function Explorer({ selected, onSelect, favorites, onToggleFavorite, favoritesUnavailable, onClose }: Props) {
+  const { t, locale, bodies } = useI18n();
   const [query, setQuery] = useState("");
-  const [onlySaved, setOnlySaved] = useState(false);
+  const [filter, setFilter] = useState<"all" | "saved">("all");
   const searchId = useId();
-  const list = useMemo(() => {
-    const q = norm(query.trim());
-    return BODIES.filter(
-      (b) => (!q || norm(b.name).includes(q) || norm(b.classification).includes(q)) && (!onlySaved || favorites.includes(b.id)),
-    );
-  }, [query, onlySaved, favorites]);
+  const list = useMemo(
+    () => BODIES.filter((b) => matchesBody(b.id, query, locale) && (filter === "all" || favorites.includes(b.id))),
+    [query, filter, favorites, locale],
+  );
 
   return (
     <section aria-labelledby="explorer-title" className="panel flex max-h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between px-4 pb-2 pt-3">
-        <h2 id="explorer-title" className="text-sm font-medium text-star">
-          Explorateur
+      <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3">
+        <h2 id="explorer-title" className="font-serif text-xl leading-none text-fg">
+          {t.explorer.title}
         </h2>
         {onClose && (
-          <button type="button" onClick={onClose} aria-label="Fermer l'explorateur" className="rounded-full p-1.5 text-haze hover:text-star">
+          <IconButton label={t.explorer.close} onClick={onClose} size={32}>
             <X size={16} />
-          </button>
+          </IconButton>
         )}
       </div>
-      <div className="px-3">
+      <div className="space-y-2 px-3">
         <label htmlFor={searchId} className="sr-only">
-          Rechercher un corps céleste
+          {t.explorer.searchLabel}
         </label>
-        <div className="flex items-center gap-2 rounded-control border border-rule bg-dome-2 px-2.5 focus-within:border-rule-strong">
-          <Search size={14} className="text-dim" aria-hidden />
+        <div className="flex h-9 items-center gap-2 rounded-control border border-line bg-raised px-2.5 transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30">
+          <Search size={15} className="shrink-0 text-muted" aria-hidden />
           <input
             id={searchId}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Rechercher…"
-            className="h-9 w-full bg-transparent text-sm text-star placeholder:text-dim focus:outline-none"
+            placeholder={t.explorer.searchPlaceholder}
+            autoComplete="off"
+            className="h-full w-full min-w-0 bg-transparent text-sm text-fg placeholder:text-muted focus:outline-none"
           />
         </div>
-        <div className="mt-2 flex gap-1 text-xs" role="group" aria-label="Filtre">
-          {[
-            { v: false, label: "Tous" },
-            { v: true, label: `Favoris (${favorites.length})` },
-          ].map((f) => (
-            <button
-              key={f.label}
-              type="button"
-              aria-pressed={onlySaved === f.v}
-              onClick={() => setOnlySaved(f.v)}
-              className={`rounded-control px-2.5 py-1 transition-colors ${onlySaved === f.v ? "bg-dome-2 text-star" : "text-haze hover:text-star"}`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          size="sm"
+          label={t.explorer.filter}
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: t.explorer.all },
+            { value: "saved", label: t.explorer.saved(favorites.length) },
+          ]}
+        />
       </div>
 
-      <ul className="scroll-quiet mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2" aria-label="Corps célestes">
+      <ul className="scroll-quiet mt-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2" aria-label={t.explorer.list}>
         {list.map((b) => {
           const active = b.id === selected;
           const saved = favorites.includes(b.id);
+          const text = bodies[b.id];
           return (
-            <li key={b.id} className="relative">
+            <li key={b.id} className="group relative">
               <button
                 type="button"
                 onClick={() => onSelect(b.id)}
                 aria-current={active ? "true" : undefined}
-                className={`flex w-full items-center gap-3 rounded-control py-2 pl-2 pr-10 text-left transition-colors ${
-                  active ? "bg-veille-soft" : "hover:bg-dome-2"
+                className={`flex min-h-12 w-full items-center gap-3 rounded-control py-1.5 pl-2 pr-12 text-left transition-colors ${
+                  active ? "bg-accent-soft" : "hover:bg-raised"
                 }`}
               >
-                <BodyThumb body={b} size={b.id === "sun" ? 30 : 26} />
+                <span aria-hidden className={`absolute inset-y-2 left-0 w-0.5 rounded-full ${active ? "bg-accent" : "bg-transparent"}`} />
+                <span className="flex w-8 justify-center">
+                  <BodyThumb body={b} size={b.id === "sun" ? 30 : b.id === "saturn" ? 22 : 26} />
+                </span>
                 <span className="min-w-0">
-                  <span className={`block font-serif text-base leading-tight ${active ? "text-veille" : "text-star"}`}>{b.name}</span>
-                  <span className="block truncate text-xs text-haze">{b.classification}</span>
+                  <span className={`block font-serif text-base leading-tight ${active ? "text-accent" : "text-fg"}`}>{text.name}</span>
+                  <span className="block truncate text-xs text-fg-2">{text.classification}</span>
                 </span>
               </button>
               <button
@@ -97,22 +99,24 @@ export function Explorer({ selected, onSelect, favorites, onToggleFavorite, favo
                 onClick={() => onToggleFavorite(b.id)}
                 disabled={favoritesUnavailable && !saved}
                 aria-pressed={saved}
-                aria-label={saved ? `Retirer ${b.name} des favoris` : `Ajouter ${b.name} aux favoris`}
-                title={favoritesUnavailable ? "Favoris indisponibles : Redis est hors ligne" : undefined}
-                className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-dim transition-colors hover:text-star disabled:opacity-40"
+                aria-label={saved ? t.explorer.remove(text.name) : t.explorer.add(text.name)}
+                title={favoritesUnavailable ? t.explorer.unavailable : saved ? t.explorer.remove(text.name) : t.explorer.add(text.name)}
+                className={`absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border transition-colors disabled:opacity-40 ${
+                  saved ? "border-accent/40 text-accent" : "border-transparent text-muted hover:border-line hover:text-fg"
+                }`}
               >
-                <Star size={15} className={saved ? "fill-veille text-veille" : ""} />
+                <Star size={15} aria-hidden className={saved ? "fill-current" : ""} />
               </button>
             </li>
           );
         })}
         {list.length === 0 && (
-          <li className="px-2 py-6 text-center text-sm text-haze">
-            {onlySaved ? "Aucun favori : utilisez l'étoile pour en enregistrer." : `Aucun corps ne correspond à « ${query} ».`}
+          <li className="px-3 py-6 text-center text-sm leading-relaxed text-fg-2">
+            {filter === "saved" && !query ? t.explorer.emptySaved : t.explorer.emptySearch(query)}
           </li>
         )}
       </ul>
-      {favoritesUnavailable && <p className="border-t border-rule px-4 py-2 text-xs text-alert">Favoris indisponibles : Redis est hors ligne.</p>}
+      {favoritesUnavailable && <p className="border-t border-line px-4 py-2 text-xs text-alert">{t.explorer.unavailable}</p>}
     </section>
   );
 }

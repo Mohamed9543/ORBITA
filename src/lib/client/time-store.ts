@@ -4,12 +4,14 @@ import { DAY_MS, RANGE_END, RANGE_START, clampToRange } from "@/lib/ephemeris";
 import { ephemeris } from "./ephemeris-client";
 
 /** Simulated-time state of the observatory. All times are Unix epoch ms, displayed in UTC. */
+
+/** Playback speeds (simulated ms per real second). Labels are in the localization layer (time.speeds). */
 export const SPEEDS = [
-  { label: "1 heure / s", short: "1 h/s", ms: 3_600_000 },
-  { label: "1 jour / s", short: "1 j/s", ms: DAY_MS },
-  { label: "1 semaine / s", short: "1 sem/s", ms: 7 * DAY_MS },
-  { label: "1 mois / s", short: "1 mois/s", ms: 30.4375 * DAY_MS },
-  { label: "1 an / s", short: "1 an/s", ms: 365.25 * DAY_MS },
+  { ms: 3_600_000 },
+  { ms: DAY_MS },
+  { ms: 7 * DAY_MS },
+  { ms: 30.4375 * DAY_MS },
+  { ms: 365.25 * DAY_MS },
 ] as const;
 
 export type TimeState = {

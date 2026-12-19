@@ -63,7 +63,7 @@ Navigateur (React, three.js) ──HTTP──▶ routes API Next.js (validation 
 4. Chaque réponse indique sa source (`redis` ou `snapshot`), le temps Redis et la liste exacte des commandes, affichée dans l'interface.
 5. Si Redis est arrêté, l'application continue avec l'instantané local et l'affiche clairement ; les favoris sont suspendus.
 
-Le code sépare la science pure (`src/lib`), l'accès Redis (`src/server`), les routes API et l'interface. 12 tests automatisés vérifient l'analyse de la réponse JPL, la précision de l'interpolation, le sens de rotation des orbites, les rapports de comparaison et les structures Redis (sur une base de test dédiée).
+Le code sépare la science pure (`src/lib`), l'accès Redis (`src/server`), les routes API et l'interface. L'interface est bilingue (anglais par défaut, français) avec un thème sombre et un thème clair ; les textes traduits sont dans le code (`src/i18n`), Redis ne garde que les mesures et leur provenance. 12 tests automatisés vérifient l'analyse de la réponse JPL, la précision de l'interpolation, le sens de rotation des orbites, les rapports de comparaison et les structures Redis (sur une base de test dédiée).
 
 ## 7. Limites et perspectives
 

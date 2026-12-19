@@ -15,8 +15,13 @@ export type Window = Record<PlanetId, Sample[]>;
 
 // ───────────────────────── activity log & counters ─────────────────────────
 
-export async function logEvent(r: R, type: string, detail: string) {
-  const entry = JSON.stringify({ at: new Date().toISOString(), type, detail });
+/**
+ * `detail` is a readable fallback (French, as before); `data` holds the structured facts the interface
+ * uses to render the entry in the visitor's language (body ids, counts, windows).
+ */
+export type LogData = Record<string, string | number>;
+export async function logEvent(r: R, type: string, detail: string, data?: LogData) {
+  const entry = JSON.stringify({ at: new Date().toISOString(), type, detail, data });
   await r.multi().lpush(keys.log, entry).ltrim(keys.log, 0, LOG_MAX - 1).exec();
 }
 
@@ -80,7 +85,7 @@ async function seed(r: R, snap: Snapshot) {
     seeded_at: new Date().toISOString(),
     dataset_version: snap.retrievedAt, // written last: marks the seed as complete
   });
-  await logEvent(r, "seed", `${total} échantillons JPL + ${BODIES.length} profils chargés`);
+  await logEvent(r, "seed", `${total} échantillons JPL + ${BODIES.length} profils chargés`, { samples: total, bodies: BODIES.length });
 }
 
 // ───────────────────────── ephemeris window (sorted sets) ─────────────────────────
@@ -207,7 +212,7 @@ export async function refreshFromHorizons(r: R, body: PlanetId, allowFetch = tru
   const cached = await r.get(cacheKey);
   if (cached) {
     await bump(r, "cache_hit");
-    await logEvent(r, "cache_hit", `${BODY_BY_ID[body].name} — réponse JPL servie depuis Redis`);
+    await logEvent(r, "cache_hit", `${BODY_BY_ID[body].name} — réponse JPL servie depuis Redis`, { body });
     return { body, cached: true, ttl: await r.ttl(cacheKey), samples: (JSON.parse(cached) as Sample[]).length, key: cacheKey, window: `${w.start} → ${w.stop}` };
   }
   await bump(r, "cache_miss");
@@ -223,7 +228,11 @@ export async function refreshFromHorizons(r: R, body: PlanetId, allowFetch = tru
     .hset(keys.meta, `refreshed_${body}`, new Date().toISOString())
     .exec();
   await bump(r, "refresh_ok");
-  await logEvent(r, "refresh", `${BODY_BY_ID[body].name} — ${samples.length} échantillons JPL mis à jour (${w.start} → ${w.stop})`);
+  await logEvent(r, "refresh", `${BODY_BY_ID[body].name} — ${samples.length} échantillons JPL mis à jour (${w.start} → ${w.stop})`, {
+    body,
+    samples: samples.length,
+    window: `${w.start} → ${w.stop}`,
+  });
   return { body, cached: false, ttl: HORIZONS_CACHE_TTL_S, samples: samples.length, key: cacheKey, window: `${w.start} → ${w.stop}` };
 }
 
@@ -267,7 +276,7 @@ export async function inspect(r: R) {
     pingMs,
     keys: keyInfo,
     stats,
-    log: log.map((l) => JSON.parse(l) as { at: string; type: string; detail: string }),
+    log: log.map((l) => JSON.parse(l) as { at: string; type: string; detail: string; data?: LogData }),
     meta: metaHash,
     memory: /used_memory_human:(\S+)/.exec(memory)?.[1] ?? "?",
   };

@@ -25,7 +25,7 @@ export async function POST(req: Request) {
       try {
         const r = await ready();
         await bump(r, "refresh_fail");
-        await logEvent(r, "refresh_fail", `JPL Horizons : ${err.message}`);
+        await logEvent(r, "refresh_fail", `JPL Horizons : ${err.message}`, { error: err.message });
       } catch {}
       return fail(502, "horizons_unavailable", `JPL Horizons n'a pas répondu correctement : ${err.message}. Les données existantes restent utilisées.`);
     }

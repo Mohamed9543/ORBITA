@@ -2,18 +2,18 @@
 
 ORBITA is a local web application for exploring the Solar System in 3D on real NASA/JPL data. Redis stores and serves the ephemerides, the scientific profiles, the saved objects and a cache of the JPL API.
 
-Built for TP10, part 2 (NoSQL course): a real application that uses Redis, with at least two data structures, a graphical interface and local execution. Interface in French.
+Built for TP10, part 2 (NoSQL course): a real application that uses Redis, with at least two data structures, a graphical interface and local execution. Interface in English (default) and French, with dark and light themes.
 
 ## Features
 
 | Feature | What it does | Redis behind it |
 |---|---|---|
 | 3D Solar System | Sun and 8 planets with textures, Saturn's rings, osculating orbits, labels, camera focus on a planet, overview reset | Sorted sets `orbita:eph:{planet}` |
-| Time explorer | Date picker, play / pause / reverse, 5 speeds, 2000 → 2040 ribbon, "Aujourd'hui", UTC time, space bar = play | `ZRANGEBYSCORE` on a time window |
+| Time explorer | Date picker, play / pause / reverse, 5 speeds, 2000 → 2040 ribbon, "Today", UTC time, playing / paused / loading / at-limit states, space bar = play | `ZRANGEBYSCORE` on a time window |
 | Scientific profile | Radius, mass, gravity, semi-major axis, period, rotation, obliquity, temperature, moons, atmosphere, NASA source + date; live distance to the Sun and Earth | Hash `orbita:body:{id}` (`HGETALL`) |
-| Compare | Two bodies, 5 measurements, discs at true common scale, linear bars, ratio + sentence + volume / weight example | Hash fields read with `HMGET` |
-| Explorer | Accent-insensitive search, selection, favourites (anonymous cookie) | Set `orbita:fav:{visitor}` |
-| Données & Redis | Live key inventory (type, size, TTL), counters, activity log, recent commands, refresh from JPL (cache MISS → HIT), snapshot reload | All structures |
+| Compare | Two bodies, 5 measurements, presets, swap, deep links (`?a=earth&b=jupiter&metric=radius`), discs at true common scale, linear bars, ratio + sentence + volume / weight example | Hash fields read with `HMGET` |
+| Explorer | Accent-insensitive search in both languages, selection, favourites (anonymous cookie); a drawer on small screens | Set `orbita:fav:{visitor}` |
+| Data & Redis | Live key inventory (type, size, TTL), counters, activity log, recent commands, refresh from JPL (cache MISS → HIT), snapshot reload | All structures |
 | Fallbacks | Redis down → local JPL snapshot, clearly labelled; no WebGL → 2D orbit map (`?vue=2d` forces it) | — |
 
 ## Stack
@@ -32,7 +32,10 @@ src/app/api/                   Route handlers (validated with zod)
 src/components/scene/          3D scene (react-three-fiber)
 src/components/observatory/    Explorer, Inspector, TimeBar, 2D fallback
 src/components/compare/        Comparison page
-src/components/redis/          Données & Redis panel
+src/components/redis/          Data & Redis panel
+src/components/ui/             Header, shared controls (Button, IconButton, SelectField, Segmented…)
+src/components/providers/      Language + theme provider
+src/i18n/                      EN/FR messages, localized planet texts, Intl formatters, server locale
 tests/                         Vitest: science (parser, interpolation, frames, ratios) + Redis integration (db 15)
 docs/                          SPEC, French TP report, demo script, TP10 checklist
 ```
@@ -79,7 +82,7 @@ npm test
 | `orbita:body:{id}` | Hash | one field per measurement (`radius_km`, `mass_kg`, …) | `HSET`, `HGETALL`, `HMGET` | persistent |
 | `orbita:fav:{visitorUUID}` | Set | saved body ids | `SADD`, `SREM`, `SMEMBERS`, `EXPIRE` (in `MULTI`) | 90 days, renewed on each change |
 | `orbita:cache:horizons:{planet}:{start}:{stop}:{step}d` | String | raw JPL answer (JSON) | `GET`, `SET … EX 86400`, `TTL` | 24 h |
-| `orbita:log` | List | activity events (JSON) | `LPUSH` + `LTRIM 0 99` (in `MULTI`), `LRANGE` | capped at 100 |
+| `orbita:log` | List | activity events (JSON: type, French fallback text, structured `data` the UI renders in the visitor's language) | `LPUSH` + `LTRIM 0 99` (in `MULTI`), `LRANGE` | capped at 100 |
 | `orbita:stats` | Hash | `api_calls`, `cache_hit`, `cache_miss`, `refresh_ok`, `refresh_fail` | `HINCRBY`, `HGETALL` | persistent |
 | `orbita:meta` | Hash | dataset version, source, retrieval date, refresh dates | `HSET`, `HGET` | persistent |
 | `orbita:lock:seed` | String | seed lock token | `SET NX EX 60`, Lua compare-and-delete | 60 s |
@@ -106,8 +109,22 @@ ORBITA is an educational project. It is not affiliated with, nor endorsed by, NA
 
 A true-scale Solar System is unreadable: Neptune is 30 au away while Earth is 0.00004 au in radius. ORBITA uses two explicit views:
 
-- **Overview (3D)**: true direction, distance compressed as 10·√r (au); planet size enlarged as 0.5·(R/R⊕)^0.45; Sun radius 2.2. The caption under the scene says "Distances compressées (racine carrée), tailles agrandies". All transforms live in `src/lib/scale.ts`; the scientific values are never modified.
+- **Overview (3D)**: true direction, distance compressed as 10·√r (au); planet size enlarged as 0.5·(R/R⊕)^0.45; Sun radius 2.2. The caption under the scene says so ("Distances compressed (square root), sizes enlarged"). All transforms live in `src/lib/scale.ts`; the scientific values are never modified.
 - **Compare**: both discs share one true scale. A body smaller than 6 px stays at its true size and is marked by a dashed circle. Other measurements use linear bars.
+
+## Language and theme
+
+- **Language**: English by default, French with the EN/FR switch in the header. The choice is stored in the `orbita-lang` cookie, read on the server, so the first HTML is already in the right language (`<html lang>`, page titles). Switching keeps the selected planet, the camera, the date and playback.
+- **Localized content**: interface strings live in `src/i18n/messages/{en,fr}.ts` (one typed object; French must match the English keys). Planet names, classifications and descriptions are in `src/i18n/bodies.ts`, keyed by body id. Redis keeps the numbers and provenance; the French text fields seeded earlier stay in the hashes untouched, so no reseed was needed. Numbers, dates and units go through `Intl` (`en-GB`, `fr-FR`).
+- **Theme**: dark or light with the header toggle. The OS preference applies until the visitor picks one (stored in `localStorage`, key `orbita-theme`). An inline script sets `data-theme` before the first paint, so there is no flash of the wrong theme. Colours are semantic tokens in `src/app/globals.css` (`page`, `surface`, `raised`, `line`, `fg`, `fg-2`, `muted`, `accent`…), redefined for the light theme.
+
+### Design decisions
+
+- The 3D viewport stays dark in both themes: space is dark, and switching never recreates textures or the WebGL context.
+- The camera frames the free area between the panels (`setViewOffset` from measured insets), so a selected planet is never hidden behind the profile or the time controls.
+- Planet labels never overlap: the selection wins, then the Sun and the planets most visitors look for; hidden labels stay reachable through the explorer.
+- On phones the planet list is a drawer and the profile is a collapsible sheet above the time controls.
+- Reduced motion turns off camera easing and planet spin.
 
 ## Demo
 

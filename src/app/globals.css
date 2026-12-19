@@ -1,23 +1,35 @@
 @import "tailwindcss";
 
-/* ORBITA design tokens — observatory night lighting. */
+/*
+ * ORBITA design tokens.
+ * Semantic names only: components never reference a raw colour. Dark is the default value of each
+ * token; [data-theme="light"] overrides them. The 3D viewport is "space" in both themes.
+ */
 @theme {
-  --color-sky: #060a14;
-  --color-dome: #0d1322;
-  --color-dome-2: #121a2d;
-  --color-rule: #222b42;
-  --color-rule-strong: #34405f;
-  --color-star: #e7eaf3;
-  --color-haze: #8a93ab;
-  --color-dim: #5d6680;
-  --color-veille: #f2b45e;
-  --color-veille-soft: #f2b45e26;
-  --color-orbit: #6f8cc9;
+  --color-page: #070b15;
+  --color-surface: #0d1322;
+  --color-raised: #141c30;
+  --color-line: #222b42;
+  --color-line-strong: #36425f;
+  --color-fg: #e7eaf3;
+  --color-fg-2: #9199b0;
+  --color-muted: #6b7490;
+  --color-accent: #f2b45e;
+  --color-accent-soft: #f2b45e24;
+  --color-on-accent: #0b0f19;
+  --color-orbit: #7391cf;
   --color-alert: #ff8f70;
   --color-ok: #8fd6a8;
+  --color-focus: #f2b45e;
+  --color-overlay: #03060dcc;
+
+  /* The astronomical viewport stays dark in both themes. */
+  --color-space: #060a14;
+  --color-space-fg: #e7eaf3;
 
   --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Spectral", ui-serif, Georgia, serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 
   /* Type scale (1.2 minor third), 15px base */
   --text-xs: 0.75rem;
@@ -37,14 +49,37 @@
 
 :root {
   color-scheme: dark;
-  --panel-bg: color-mix(in oklab, var(--color-dome) 88%, transparent);
+  --panel-bg: color-mix(in oklab, var(--color-surface) 90%, transparent);
+  --panel-shadow: 0 12px 32px -16px #000000a0;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-page: #eef0f4;
+  --color-surface: #ffffff;
+  --color-raised: #f3f5f9;
+  --color-line: #dce0e8;
+  --color-line-strong: #b9c0cf;
+  --color-fg: #141a2a;
+  --color-fg-2: #465069;
+  --color-muted: #646d82;
+  --color-accent: #9c5800;
+  --color-accent-soft: #9c58001c;
+  --color-on-accent: #ffffff;
+  --color-orbit: #3d5fa6;
+  --color-alert: #b93a12;
+  --color-ok: #1d7044;
+  --color-focus: #9c5800;
+  --color-overlay: #0d1322a0;
+  --panel-bg: color-mix(in oklab, var(--color-surface) 94%, transparent);
+  --panel-shadow: 0 12px 32px -18px #0d132250;
 }
 
 html,
 body {
   height: 100%;
-  background: var(--color-sky);
-  color: var(--color-star);
+  background: var(--color-page);
+  color: var(--color-fg);
   font-family: var(--font-sans);
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
@@ -52,6 +87,16 @@ body {
 
 body {
   overflow: hidden;
+}
+
+/* Theme change: short colour fades on the chrome only (never on the WebGL canvas). */
+body,
+.panel,
+.theme-fade {
+  transition:
+    background-color 180ms var(--ease-out-quart),
+    border-color 180ms var(--ease-out-quart),
+    color 180ms var(--ease-out-quart);
 }
 
 .num {
@@ -62,24 +107,24 @@ body {
 /* A panel floats over the scene: solid enough to read, quiet enough to recede. */
 .panel {
   background: var(--panel-bg);
-  border: 1px solid var(--color-rule);
+  border: 1px solid var(--color-line);
   border-radius: var(--radius-panel);
-  backdrop-filter: blur(10px);
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: blur(12px);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-veille);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: var(--color-veille-soft);
+  background: var(--color-accent-soft);
 }
 
-/* Thin, dark scrollbars inside panels */
 .scroll-quiet {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-rule-strong) transparent;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 /* Range input used by the time ribbon: the track is drawn by the component. */
@@ -88,29 +133,36 @@ input[type="range"].ribbon {
   appearance: none;
   background: transparent;
   width: 100%;
-  height: 40px;
+  height: 36px;
   cursor: ew-resize;
 }
 input[type="range"].ribbon::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 3px;
-  height: 34px;
+  width: 4px;
+  height: 30px;
   border-radius: 2px;
-  background: var(--color-veille);
-  box-shadow: 0 0 0 4px #f2b45e22;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
 }
 input[type="range"].ribbon::-moz-range-thumb {
-  width: 3px;
-  height: 34px;
+  width: 4px;
+  height: 30px;
   border: 0;
   border-radius: 2px;
-  background: var(--color-veille);
+  background: var(--color-accent);
 }
 input[type="range"].ribbon:focus-visible {
   outline: none;
 }
 input[type="range"].ribbon:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px var(--color-veille-soft), 0 0 0 6px var(--color-veille);
+  box-shadow: 0 0 0 3px var(--color-accent-soft), 0 0 0 5px var(--color-focus);
+}
+input[type="range"].ribbon:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px var(--color-accent-soft), 0 0 0 5px var(--color-focus);
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -119,5 +171,33 @@ input[type="range"].ribbon:focus-visible::-webkit-slider-thumb {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+}
+
+/*
+ * Observatory layout. Mobile: toolbar, free stage, profile sheet, time dock (explorer is a drawer).
+ * Desktop: explorer | (toolbar, stage, dock) | profile. The "stage" cell is the free area the camera fits.
+ */
+.obs-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "toolbar" "stage" "inspector" "dock";
+  gap: 10px;
+}
+.obs-explorer { grid-area: explorer; }
+.obs-toolbar { grid-area: toolbar; }
+.obs-stage { grid-area: stage; }
+.obs-inspector { grid-area: inspector; }
+.obs-dock { grid-area: dock; }
+@media (min-width: 1024px) {
+  .obs-grid {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "explorer toolbar inspector"
+      "explorer stage inspector"
+      "explorer dock dock";
+    gap: 12px;
   }
 }
