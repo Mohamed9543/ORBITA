@@ -6,11 +6,10 @@ import { useI18n, usePrefs } from "@/components/providers/Preferences";
 import { LOCALES } from "@/i18n";
 import { useRedisHealth } from "@/lib/client/hooks";
 
-/** Routes are kept as they were (/comparer, /donnees) so existing links and the demo script still work. */
 const NAV = [
   { href: "/", key: "observatory", Icon: Orbit },
-  { href: "/comparer", key: "compare", Icon: Scale },
-  { href: "/donnees", key: "data", Icon: Database },
+  { href: "/compare", key: "compare", Icon: Scale },
+  { href: "/data", key: "data", Icon: Database },
 ] as const;
 
 export function Header() {
@@ -50,7 +49,7 @@ export function Header() {
       </nav>
 
       <Link
-        href="/donnees"
+        href="/data"
         title={t.redisStatus.title}
         className="hidden items-center gap-2 rounded-control px-2 py-1 text-xs text-fg-2 transition-colors hover:text-fg lg:flex"
       >
@@ -90,12 +89,18 @@ function PrefsControls() {
       </div>
       <button
         type="button"
-        onClick={() => setTheme(toLight ? "light" : "dark")}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          setTheme(toLight ? "light" : "dark", { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+        }}
         aria-label={toLight ? t.prefs.toLight : t.prefs.toDark}
         title={toLight ? t.prefs.toLight : t.prefs.toDark}
-        className="flex h-9 w-9 items-center justify-center rounded-control text-fg-2 transition-colors hover:bg-raised hover:text-fg"
+        data-mode={theme}
+        className="theme-switch"
       >
-        {toLight ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}
+        <span aria-hidden className="theme-switch-thumb" />
+        <Sun size={15} aria-hidden className="theme-switch-sun" />
+        <Moon size={15} aria-hidden className="theme-switch-moon" />
       </button>
     </div>
   );

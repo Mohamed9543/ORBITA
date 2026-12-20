@@ -20,7 +20,7 @@ type Props = {
   insets: Insets;
 };
 
-const SPACE = "#060a14";
+const SPACE = "#030405";
 
 /**
  * The 3D overview. Positions are the interpolated JPL vectors passed through the display transform of
@@ -45,6 +45,8 @@ export default function SolarScene(props: Props) {
         <pointLight position={[0, 0, 0]} intensity={2.9} decay={0} color="#fff4e6" />
         <Suspense fallback={null}>
           <Starfield />
+        </Suspense>
+        <Suspense fallback={null}>
           <Sun onSelect={props.onSelect} />
           {PLANET_IDS.map((id) => (
             <Planet key={id} body={BODY_BY_ID[id]} selected={props.selected === id} onSelect={props.onSelect} reducedMotion={props.reducedMotion} />
@@ -80,13 +82,48 @@ const srgb = (t: THREE.Texture | THREE.Texture[]) => {
   }
 };
 
+// Sample the celestial map by viewing direction. Camera translation must not move distant stars.
+// The rotation converts the scene's ecliptic J2000 axes to the map's equatorial J2000 axes.
+const skyVertex = /* glsl */ `
+  uniform mat4 projectionInverse;
+  uniform mat4 cameraWorld;
+  varying vec3 direction;
+  void main() {
+    vec4 ray = projectionInverse * vec4(position.xy, 1.0, 1.0);
+    direction = mat3(cameraWorld) * ray.xyz;
+    gl_Position = vec4(position.xy, 1.0, 1.0);
+  }
+`;
+const skyFragment = /* glsl */ `
+  #include <common>
+  uniform sampler2D skyMap;
+  varying vec3 direction;
+  void main() {
+    vec3 d = normalize(direction);
+    vec3 equatorial = vec3(d.x, 0.917482 * d.y - 0.397777 * d.z, 0.397777 * d.y + 0.917482 * d.z);
+    gl_FragColor = texture2D(skyMap, equirectUv(equatorial));
+    #include <colorspace_fragment>
+  }
+`;
+
 function Starfield() {
-  const tex = useTexture("/textures/2k_stars_milky_way.jpg", srgb);
+  const camera = useThree((s) => s.camera);
+  const maxTextureSize = useThree((s) => s.gl.capabilities.maxTextureSize);
+  const highResolution = maxTextureSize >= 8192 && typeof window !== "undefined" && window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches;
+  const tex = useTexture(`/textures/nasa-starmap-2020-${highResolution ? "8k" : "4k"}.webp`, srgb);
+  const uniforms = useMemo(() => ({
+    skyMap: { value: tex },
+    projectionInverse: { value: camera.projectionMatrixInverse },
+    cameraWorld: { value: camera.matrixWorld },
+  }), [tex, camera]);
+  useEffect(() => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+  }, [tex]);
   return (
-    <mesh scale={-1}>
-      <sphereGeometry args={[1500, 48, 48]} />
-      {/* Dimmed so the sky never competes with the planets */}
-      <meshBasicMaterial map={tex} color="#5d6680" side={THREE.FrontSide} depthWrite={false} />
+    <mesh frustumCulled={false} renderOrder={-1000}>
+      <planeGeometry args={[2, 2]} />
+      <shaderMaterial uniforms={uniforms} vertexShader={skyVertex} fragmentShader={skyFragment} depthTest={false} depthWrite={false} toneMapped={false} />
     </mesh>
   );
 }

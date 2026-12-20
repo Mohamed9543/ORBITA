@@ -1,6 +1,7 @@
 "use client";
-import { ChevronDown, LoaderCircle } from "lucide-react";
-import { forwardRef, useId } from "react";
+import { LoaderCircle } from "lucide-react";
+import { forwardRef } from "react";
+export { SelectField } from "./SelectField";
 
 /**
  * ORBITA control primitives. One radius (control), one height scale (32 / 36 / 40), one easing.
@@ -63,50 +64,6 @@ export function IconButton({
         {children}
       </span>
     </button>
-  );
-}
-
-/** Native select (accessible on every device) with ORBITA styling and a visible label. */
-export function SelectField({
-  label,
-  hideLabel,
-  value,
-  onChange,
-  options,
-  leading,
-  className = "",
-}: {
-  label: string;
-  hideLabel?: boolean;
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string }[];
-  leading?: React.ReactNode;
-  className?: string;
-}) {
-  const id = useId();
-  return (
-    <div className={className}>
-      <label htmlFor={id} className={hideLabel ? "sr-only" : "mb-1 block text-xs text-fg-2"}>
-        {label}
-      </label>
-      <div className="relative flex h-9 items-center gap-2 rounded-control border border-line bg-raised pl-2.5 transition-colors focus-within:border-accent hover:border-line-strong">
-        {leading}
-        <select
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-full w-full min-w-0 cursor-pointer appearance-none bg-transparent pr-8 text-sm text-fg focus:outline-none"
-        >
-          {options.map((o) => (
-            <option key={o.value} value={o.value} className="bg-surface text-fg">
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <ChevronDown size={14} aria-hidden className="pointer-events-none absolute right-2.5 text-muted" />
-      </div>
-    </div>
   );
 }
 

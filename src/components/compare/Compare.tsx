@@ -5,6 +5,7 @@ import { AU_KM, BODIES, BODY_BY_ID, type BodyId } from "@/lib/bodies";
 import { METRIC_IDS, type MetricId } from "@/lib/metrics";
 import { useI18n } from "@/components/providers/Preferences";
 import { BodyThumb } from "@/components/ui/BodyThumb";
+import { AstroBackdrop, AstroBanner } from "@/components/ui/AstroBackdrop";
 import { IconButton, SelectField } from "@/components/ui/controls";
 import type { Formatter, Messages } from "@/i18n";
 
@@ -57,23 +58,21 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
   const B = bodies[b];
   const pickA = (v: BodyId) => (v === b ? (setB(a), setA(v)) : setA(v));
   const pickB = (v: BodyId) => (v === a ? (setA(b), setB(v)) : setB(v));
-  const bodyOptions = BODIES.map((x) => ({ value: x.id, label: bodies[x.id].name }));
+  const bodyOptions = BODIES.map((x) => ({ value: x.id, label: bodies[x.id].name, icon: <BodyThumb body={x} size={20} /> }));
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6 lg:pt-12">
-      <div className="max-w-2xl">
-        <h1 className="font-serif text-3xl leading-tight text-fg sm:text-4xl">{t.compare.title}</h1>
-        <p className="mt-2 text-pretty leading-relaxed text-fg-2">{t.compare.intro}</p>
-      </div>
+      <AstroBanner title={t.compare.title}>{t.compare.intro}</AstroBanner>
 
-      <div className="mt-8 flex flex-wrap items-end gap-3">
+      <div className="mt-6 rounded-panel border border-line bg-surface p-4 sm:p-5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2 sm:max-w-lg sm:gap-3">
         <SelectField
           label={t.compare.reference}
           value={a}
           onChange={(v) => pickA(v as BodyId)}
           options={bodyOptions}
           leading={<BodyThumb body={BODY_BY_ID[a]} size={20} />}
-          className="w-44"
+          className="min-w-0"
         />
         <IconButton
           label={t.compare.swap}
@@ -91,9 +90,10 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
           onChange={(v) => pickB(v as BodyId)}
           options={bodyOptions}
           leading={<BodyThumb body={BODY_BY_ID[b]} size={20} />}
-          className="w-44"
+          className="min-w-0"
         />
-        <div role="group" aria-label={t.compare.presets} className="flex flex-wrap items-center gap-1 sm:ml-auto">
+      </div>
+        <div role="group" aria-label={t.compare.presets} className="mt-4 flex flex-wrap items-center gap-1">
           <span className="mr-1 text-xs text-muted">{t.compare.presets}</span>
           {PRESETS.map(([pa, pb]) => {
             const on = a === pa && b === pb;
@@ -106,7 +106,7 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
                   setB(pb);
                 }}
                 aria-pressed={on}
-                className={`h-8 rounded-control px-2.5 text-sm transition-colors ${on ? "bg-raised text-fg" : "text-fg-2 hover:text-fg"}`}
+                className={`h-8 rounded-control border px-2.5 text-sm transition-colors ${on ? "border-accent/50 bg-accent-soft text-fg" : "border-transparent text-fg-2 hover:border-line hover:text-fg"}`}
               >
                 {bodies[pa].name} / {bodies[pb].name}
               </button>
@@ -115,7 +115,8 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
         </div>
       </div>
 
-      <div role="radiogroup" aria-label={t.compare.metric} className="scroll-quiet mt-6 flex gap-x-6 overflow-x-auto overflow-y-hidden border-b border-line">
+      <p className="mb-3 mt-7 text-sm font-medium text-fg-2">{t.compare.metric}</p>
+      <div role="radiogroup" aria-label={t.compare.metric} className="scroll-quiet flex gap-x-6 overflow-x-auto overflow-y-hidden border-b border-line">
         {METRIC_IDS.map((id) => {
           const disabled = hasSun && ORBITAL.includes(id);
           const active = id === m;
@@ -140,10 +141,11 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_340px]">
         <section aria-label={t.compare.stage} className="relative min-h-[360px] overflow-hidden rounded-panel border border-line bg-space">
+          <AstroBackdrop variant="stage" />
           {m === "radius" ? <DiscStage a={a} b={b} /> : <BarStage a={a} b={b} metric={m} res={current} />}
         </section>
 
-        <aside className="flex flex-col gap-5" aria-live="polite">
+        <aside className="flex flex-col gap-5 rounded-panel border border-line bg-surface p-5" aria-live="polite">
           <div>
             <p className="text-sm text-fg-2">
               {t.compare.ratio} · <span className="text-fg">{B.name}</span> ÷ {A.name}
@@ -217,7 +219,7 @@ function DiscStage({ a, b }: { a: BodyId; b: BodyId }) {
   const db = (rb / big) * maxD;
   const tiny = Math.min(da, db) < 6;
   return (
-    <div ref={ref} className="absolute inset-0 flex flex-col">
+    <div ref={ref} className="absolute inset-0 z-10 flex flex-col">
       <div className="flex flex-1 items-center justify-center gap-[6%] px-6">
         {[
           { id: a, d: da, r: ra },
@@ -265,7 +267,7 @@ function BarStage({ a, b, metric, res }: { a: BodyId; b: BodyId; metric: MetricI
   const vb = res?.data.b.value ?? null;
   const max = Math.max(va ?? 0, vb ?? 0) || 1;
   return (
-    <div className="flex h-full min-h-[360px] flex-col">
+    <div className="relative z-10 flex h-full min-h-[360px] flex-col">
       <div className="flex flex-1 flex-col justify-center gap-8 px-6 py-8">
         {[
           { id: a, v: va },

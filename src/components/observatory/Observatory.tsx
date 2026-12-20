@@ -179,7 +179,12 @@ export default function Observatory() {
                     <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-2 hover:text-fg-2">
                       Solar System Scope
                     </a>
-                    , CC BY 4.0
+                    , CC BY 4.0{webgl && <>
+                      {" · "}
+                      <a href="https://science.nasa.gov/svs/deep-star-maps-2020/" target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-2 hover:text-fg-2">
+                        NASA SVS
+                      </a>
+                    </>}
                   </span>
                 </p>
               }

@@ -111,7 +111,7 @@ export function Inspector({ profile, source, saved, onToggleFavorite, onFocus, o
             {saved ? t.inspector.saved : t.inspector.save}
           </Button>
           {p.id !== "earth" && (
-            <Link href={`/comparer?a=earth&b=${p.id}&metric=radius`} className={btn("secondary", "sm")}>
+            <Link href={`/compare?a=earth&b=${p.id}&metric=radius`} className={btn("secondary", "sm")}>
               <Scale size={14} aria-hidden />
               {t.inspector.compareEarth}
             </Link>

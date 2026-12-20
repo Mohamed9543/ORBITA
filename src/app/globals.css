@@ -24,7 +24,7 @@
   --color-overlay: #03060dcc;
 
   /* The astronomical viewport stays dark in both themes. */
-  --color-space: #060a14;
+  --color-space: #030405;
   --color-space-fg: #e7eaf3;
 
   --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
@@ -86,6 +86,12 @@ body {
 }
 
 body {
+  background-image: radial-gradient(ellipse at 50% -18%, #38508012, transparent 50%),
+    radial-gradient(ellipse at 100% 70%, #9e70370a, transparent 32%);
+  background-attachment: fixed;
+}
+
+body {
   overflow: hidden;
 }
 
@@ -98,6 +104,66 @@ body,
     border-color 180ms var(--ease-out-quart),
     color 180ms var(--ease-out-quart);
 }
+
+/* The new view expands from the theme switch. The canvas remains mounted beneath it. */
+.theme-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-around;
+  width: 60px;
+  height: 34px;
+  flex: 0 0 60px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 999px;
+  background: var(--color-raised);
+  color: var(--color-fg-2);
+  transition: border-color 150ms var(--ease-out-quart);
+}
+.theme-switch:hover { border-color: var(--color-accent); }
+.theme-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: 0 2px 5px #0004;
+  transition: transform 220ms var(--ease-out-quart), background-color 150ms ease;
+}
+.theme-switch[data-mode="dark"] .theme-switch-thumb { transform: translateX(28px); }
+.theme-switch-sun, .theme-switch-moon { position: relative; z-index: 1; }
+.theme-switch[data-mode="light"] .theme-switch-sun,
+.theme-switch[data-mode="dark"] .theme-switch-moon { color: var(--color-accent); }
+
+:root[data-theme-reveal="true"] * { transition-duration: 0s !important; }
+:root[data-theme-reveal="true"]::view-transition-group(root),
+:root[data-theme-reveal="true"]::view-transition-old(root) { animation: none; }
+:root[data-theme-reveal="true"]::view-transition-new(root) {
+  animation: theme-reveal 430ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  mix-blend-mode: normal;
+}
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--theme-origin-x) var(--theme-origin-y)); }
+  to { clip-path: circle(var(--theme-radius) at var(--theme-origin-x) var(--theme-origin-y)); }
+}
+
+/* Catalog sky and fine instrument markings for the comparison and data views. */
+.astro-banner, .astro-backdrop { position: relative; overflow: hidden; background-color: #030405; }
+.astro-banner { min-height: 156px; border: 1px solid #26334b; border-radius: var(--radius-panel); box-shadow: inset 0 1px #ffffff0a, 0 14px 36px -26px #000b; }
+.astro-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(ellipse at 80% 46%, #28385920, transparent 52%), linear-gradient(90deg, #080d19f2, #080d19c7 48%, #03050a60), url('/textures/nasa-starmap-2020-4k.webp');
+  background-size: cover;
+  background-position: center 52%;
+}
+.astro-backdrop svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.astro-chart-lines { stroke: #86a4d6; stroke-width: 0.8; opacity: 0.34; }
+.astro-backdrop-banner .astro-chart-lines { opacity: 0.45; }
+.astro-backdrop-stage { background-image: radial-gradient(ellipse at 50% 45%, #6e789610, transparent 62%), linear-gradient(#060a13a0, #060a13b0), url('/textures/nasa-starmap-2020-4k.webp'); }
 
 .num {
   font-variant-numeric: tabular-nums;
@@ -125,6 +191,81 @@ body,
 .scroll-quiet {
   scrollbar-width: thin;
   scrollbar-color: var(--color-line-strong) transparent;
+}
+
+/* The same popup and motion are used by every select in the application. */
+.select-trigger {
+  transition: background-color 150ms var(--ease-out-quart), border-color 150ms var(--ease-out-quart);
+}
+.select-trigger:hover,
+.select-trigger[aria-expanded="true"] {
+  border-color: var(--color-line-strong);
+}
+.select-trigger[aria-expanded="true"] {
+  border-color: var(--color-accent);
+}
+.select-chevron {
+  transition: transform 180ms var(--ease-out-quart);
+}
+.select-chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+.select-menu {
+  position: fixed;
+  z-index: 1000;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  box-shadow: 0 12px 30px -10px #0008;
+  animation: select-enter 180ms var(--ease-out-quart) both;
+}
+.select-menu[data-side="bottom"] {
+  transform-origin: top center;
+  --select-offset: -4px;
+}
+.select-menu[data-side="top"] {
+  transform-origin: bottom center;
+  --select-offset: 4px;
+}
+.select-menu[data-state="closed"] {
+  pointer-events: none;
+  animation: select-exit 140ms ease-in both;
+}
+.select-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color 100ms ease-out, color 100ms ease-out;
+}
+.select-option[data-active="true"] {
+  background: var(--color-raised);
+}
+.select-option-icon {
+  display: flex;
+  width: 32px;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+}
+.select-option[aria-selected="true"] {
+  color: var(--color-accent);
+}
+@keyframes select-enter {
+  from { opacity: 0; transform: translateY(var(--select-offset)) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes select-exit {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(var(--select-offset)) scale(0.98); }
 }
 
 /* Range input used by the time ribbon: the track is drawn by the component. */

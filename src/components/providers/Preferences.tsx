@@ -1,9 +1,13 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { BODY_TEXT, LANG_COOKIE, MESSAGES, THEME_KEY, formatter, type Locale } from "@/i18n";
 
 type Theme = "light" | "dark";
+type ThemeOrigin = { x: number; y: number };
+const themeListeners = new Set<() => void>();
+let activeTransition: ViewTransition | null = null;
 
 /**
  * Theme lives on <html data-theme>, set before first paint by the inline script in the root layout.
@@ -14,6 +18,7 @@ const themeStore = {
   get: (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark"),
   server: (): Theme => "dark",
   subscribe(cb: () => void) {
+    themeListeners.add(cb);
     const mo = new MutationObserver(cb);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     // Follow the operating system until the visitor makes an explicit choice.
@@ -23,6 +28,7 @@ const themeStore = {
     };
     mq.addEventListener("change", onOs);
     return () => {
+      themeListeners.delete(cb);
       mo.disconnect();
       mq.removeEventListener("change", onOs);
     };
@@ -34,14 +40,44 @@ const themeStore = {
       /* private mode: the choice lasts for this page only */
     }
     document.documentElement.dataset.theme = t;
+    themeListeners.forEach((listener) => listener());
   },
 };
+
+/** Reveal the new theme from the control that changed it, when view transitions are available. */
+function setTheme(theme: Theme, origin?: ThemeOrigin) {
+  const root = document.documentElement;
+  if (themeStore.get() === theme) return;
+  if (!origin || typeof document.startViewTransition !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    themeStore.set(theme);
+    return;
+  }
+  activeTransition?.skipTransition();
+  const { x, y } = origin;
+  const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+  root.style.setProperty("--theme-origin-x", `${x}px`);
+  root.style.setProperty("--theme-origin-y", `${y}px`);
+  root.style.setProperty("--theme-radius", `${radius}px`);
+  root.dataset.themeReveal = "true";
+  const transition = document.startViewTransition(() => flushSync(() => themeStore.set(theme)));
+  activeTransition = transition;
+  const finish = () => {
+    if (activeTransition !== transition) return;
+    activeTransition = null;
+    delete root.dataset.themeReveal;
+    root.style.removeProperty("--theme-origin-x");
+    root.style.removeProperty("--theme-origin-y");
+    root.style.removeProperty("--theme-radius");
+  };
+  void transition.ready.catch(() => {});
+  void transition.finished.then(finish, finish);
+}
 
 type Prefs = {
   locale: Locale;
   setLocale: (l: Locale) => void;
   theme: Theme;
-  setTheme: (t: Theme) => void;
+  setTheme: (t: Theme, origin?: ThemeOrigin) => void;
 };
 
 const PrefsContext = createContext<Prefs | null>(null);
@@ -62,7 +98,7 @@ export function PreferencesProvider({ initialLocale, children }: { initialLocale
     [router],
   );
 
-  const value = useMemo(() => ({ locale, setLocale, theme, setTheme: themeStore.set }), [locale, setLocale, theme]);
+  const value = useMemo(() => ({ locale, setLocale, theme, setTheme }), [locale, setLocale, theme]);
   return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;
 }
 

@@ -51,7 +51,7 @@ docker compose up -d redis
 npm run dev
 ```
 
-Open http://localhost:3000. On the first API request the app loads the snapshot and the NASA profiles into Redis by itself (a lock prevents double loading). To reload on demand: the "Recharger l'instantané" button on `/donnees`, or `npm run seed` while the app runs.
+Open http://localhost:3000. On the first API request the app loads the snapshot and the NASA profiles into Redis by itself (a lock prevents double loading). To reload on demand: the "Recharger l'instantané" button on `/data`, or `npm run seed` while the app runs.
 
 Optional Redis GUI: `docker compose --profile inspect up -d`, then http://localhost:5540 (host `orbita-redis`, port 6379).
 
@@ -93,7 +93,8 @@ Persistent data survives a restart (AOF on). Cached data (`orbita:cache:*`) and 
 
 - **Positions**: NASA/JPL Horizons API, `EPHEM_TYPE=VECTORS`, `CENTER=500@10` (Sun body centre), `REF_PLANE=ECLIPTIC`, `REF_SYSTEM=ICRF` (ecliptic and mean equinox of J2000.0), `OUT_UNITS=AU-D`, `VEC_CORR=NONE` (geometric), `TIME_TYPE=UT`. Planet centres (199…899), not barycentres. Retrieved 2026-12-19. Steps: Mercury 2 d, Venus and Earth 4 d, Mars 8 d, Jupiter 30 d, Saturn 60 d, Uranus and Neptune 90 d.
 - **Physical values**: NASA NSSDCA Planetary Fact Sheets (one link and "last updated" date per body in the profile). Radius = volumetric mean radius; gravity at the 1-bar level for giant planets, at the equator for the Sun.
-- **Textures**: Solar System Scope (https://www.solarsystemscope.com/textures/), CC BY 4.0, 2K versions.
+- **Planet textures**: Solar System Scope (https://www.solarsystemscope.com/textures/), CC BY 4.0, 2K versions.
+- **Sky**: [NASA Scientific Visualization Studio, Deep Star Maps 2020](https://science.nasa.gov/svs/deep-star-maps-2020/), visualization by Ernie Wright, using Hipparcos, Tycho and ESA Gaia DR2 catalogs. The celestial map is tone-mapped and compressed to WebP for the viewport. Desktop uses 8K where supported and smaller devices use 4K.
 
 ORBITA is an educational project. It is not affiliated with, nor endorsed by, NASA or JPL.
 
