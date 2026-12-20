@@ -12,6 +12,8 @@ export const keys = {
   /** String with TTL — normalized JSON of one live JPL Horizons response. */
   horizonsCache: (b: PlanetId, start: string, stop: string, stepDays: number) =>
     `orbita:cache:horizons:${b}:${start}:${stop}:${stepDays}d`,
+  /** String with short TTL — repeated comparison results, keyed by metric and pair. */
+  compareCache: (a: BodyId, b: BodyId, metric: string) => `orbita:cache:compare:${a}:${b}:${metric}`,
   /** Hash — dataset provenance (source, retrieval date, frame, units, version). */
   meta: "orbita:meta",
   /** Hash — counters (HINCRBY): API calls, cache hits/misses, refreshes. */

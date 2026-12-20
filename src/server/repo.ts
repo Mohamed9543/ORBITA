@@ -154,6 +154,12 @@ export type Comparison = {
 
 /** HMGET only the two fields the comparison needs from each body's hash. */
 export async function compare(r: R, a: BodyId, b: BodyId, metric: MetricId): Promise<Comparison> {
+  const cacheKey = keys.compareCache(a, b, metric);
+  const cached = await r.get(cacheKey);
+  if (cached) {
+    await r.hincrby(keys.stats, "compare_cache_hit", 1);
+    return JSON.parse(cached) as Comparison;
+  }
   const field = METRICS[metric].field;
   const [[ea, va], [eb, vb]] = ((await r
     .pipeline()
@@ -162,12 +168,17 @@ export async function compare(r: R, a: BodyId, b: BodyId, metric: MetricId): Pro
     .exec()) ?? []) as [Error | null, (string | null)[]][];
   if (ea || eb) throw ea ?? eb;
   const num = (v: string | null) => (v == null ? null : Number(v));
-  return {
+  const result = {
     metric,
     unit: METRICS[metric].unit,
     a: { id: a, name: va[0] ?? BODY_BY_ID[a].name, value: num(va[1]) },
     b: { id: b, name: vb[0] ?? BODY_BY_ID[b].name, value: num(vb[1]) },
   };
+  await r.pipeline()
+    .set(cacheKey, JSON.stringify(result), "EX", 900)
+    .hincrby(keys.stats, "compare_cache_miss", 1)
+    .exec();
+  return result;
 }
 
 // ───────────────────────── favorites (sets) ─────────────────────────

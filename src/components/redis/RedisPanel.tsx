@@ -27,6 +27,7 @@ const FAMILIES = [
   { match: /^orbita:body:/, pattern: "orbita:body:{id}", kind: "hash", role: "body", life: "persistent", ops: "HGETALL · HMGET" },
   { match: /^orbita:fav:/, pattern: "orbita:fav:{visitor}", kind: "set", role: "fav", life: "fav", ops: "SADD · SREM · SMEMBERS" },
   { match: /^orbita:cache:horizons:/, pattern: "orbita:cache:horizons:{…}", kind: "string", role: "cache", life: "cache", ops: "GET · SET" },
+  { match: /^orbita:cache:compare:/, pattern: "orbita:cache:compare:{a}:{b}:{metric}", kind: "string", role: "compare", life: "cache", ops: "GET · SET" },
   { match: /^orbita:log$/, pattern: "orbita:log", kind: "list", role: "log", life: "capped", ops: "LPUSH · LRANGE · LTRIM" },
   { match: /^orbita:stats$/, pattern: "orbita:stats", kind: "hash", role: "stats", life: "persistent", ops: "HGETALL · HINCRBY" },
   { match: /^orbita:meta$/, pattern: "orbita:meta", kind: "hash", role: "meta", life: "persistent", ops: "HGETALL · HSET" },

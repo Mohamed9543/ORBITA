@@ -86,8 +86,12 @@ body {
 }
 
 body {
-  background-image: radial-gradient(ellipse at 50% -18%, #38508012, transparent 50%),
-    radial-gradient(ellipse at 100% 70%, #9e70370a, transparent 32%);
+  background-image: radial-gradient(ellipse at 50% -18%, #3850801b, transparent 50%),
+    radial-gradient(ellipse at 100% 70%, #9e70370d, transparent 32%),
+    linear-gradient(color-mix(in srgb, var(--color-page) 92%, transparent), color-mix(in srgb, var(--color-page) 95%, transparent)),
+    url('/textures/nasa-starmap-2020-4k.webp');
+  background-size: auto, auto, auto, cover;
+  background-position: center, center, center, center 42%;
   background-attachment: fixed;
 }
 
