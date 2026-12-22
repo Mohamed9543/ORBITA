@@ -1,11 +1,13 @@
 "use client";
 import { Search, Star, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import { BODIES, type BodyId } from "@/lib/bodies";
+import type { BodyId } from "@/lib/body-ids";
+import { BODY_VISUALS } from "@/lib/body-visuals";
 import { matchesBody } from "@/i18n";
 import { useI18n } from "@/components/providers/Preferences";
+import { useRedisData } from "@/components/providers/RedisData";
 import { BodyThumb } from "@/components/ui/BodyThumb";
-import { IconButton, Segmented } from "@/components/ui/controls";
+import { Button, IconButton, Segmented } from "@/components/ui/controls";
 
 type Props = {
   selected: BodyId | null;
@@ -13,6 +15,9 @@ type Props = {
   favorites: BodyId[];
   onToggleFavorite: (id: BodyId) => void;
   favoritesUnavailable: boolean;
+  recent: BodyId[];
+  recentUnavailable: boolean;
+  onClearRecent: () => void;
   onClose?: () => void;
 };
 
@@ -20,14 +25,18 @@ type Props = {
  * Planet explorer: the accessible mirror of the 3D scene. Bodies stay in heliocentric order
  * (Sun, then planets by distance); search matches English and French names.
  */
-export function Explorer({ selected, onSelect, favorites, onToggleFavorite, favoritesUnavailable, onClose }: Props) {
+export function Explorer({ selected, onSelect, favorites, onToggleFavorite, favoritesUnavailable, recent, recentUnavailable, onClearRecent, onClose }: Props) {
   const { t, locale, bodies } = useI18n();
+  const { profiles } = useRedisData();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "saved">("all");
+  const [filter, setFilter] = useState<"all" | "saved" | "recent">("all");
   const searchId = useId();
   const list = useMemo(
-    () => BODIES.filter((b) => matchesBody(b.id, query, locale) && (filter === "all" || favorites.includes(b.id))),
-    [query, filter, favorites, locale],
+    () => {
+      const ordered = filter === "recent" ? recent.flatMap((id) => profiles.filter((p) => p.id === id)) : profiles;
+      return ordered.filter((p) => matchesBody(p.localized, query, locale) && (filter !== "saved" || favorites.includes(p.id)));
+    },
+    [query, filter, favorites, recent, locale, profiles],
   );
 
   return (
@@ -66,9 +75,14 @@ export function Explorer({ selected, onSelect, favorites, onToggleFavorite, favo
           options={[
             { value: "all", label: t.explorer.all },
             { value: "saved", label: t.explorer.saved(favorites.length) },
+            { value: "recent", label: t.explorer.recent },
           ]}
         />
       </div>
+
+      {filter === "recent" && recent.length > 0 && <div className="px-3 pt-2">
+        <Button variant="ghost" size="sm" onClick={onClearRecent}>{t.explorer.clearRecent}</Button>
+      </div>}
 
       <ul className="scroll-quiet mt-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2" aria-label={t.explorer.list}>
         {list.map((b) => {
@@ -87,7 +101,7 @@ export function Explorer({ selected, onSelect, favorites, onToggleFavorite, favo
               >
                 <span aria-hidden className={`absolute inset-y-2 left-0 w-0.5 rounded-full ${active ? "bg-accent" : "bg-transparent"}`} />
                 <span className="flex w-8 justify-center">
-                  <BodyThumb body={b} size={b.id === "sun" ? 30 : b.id === "saturn" ? 22 : 26} />
+                  <BodyThumb body={BODY_VISUALS[b.id]} size={b.id === "sun" ? 30 : b.id === "saturn" ? 22 : 26} />
                 </span>
                 <span className="min-w-0">
                   <span className={`block font-serif text-base leading-tight ${active ? "text-accent" : "text-fg"}`}>{text.name}</span>
@@ -112,11 +126,12 @@ export function Explorer({ selected, onSelect, favorites, onToggleFavorite, favo
         })}
         {list.length === 0 && (
           <li className="px-3 py-6 text-center text-sm leading-relaxed text-fg-2">
-            {filter === "saved" && !query ? t.explorer.emptySaved : t.explorer.emptySearch(query)}
+            {filter === "saved" && !query ? t.explorer.emptySaved : filter === "recent" && !query ? t.explorer.emptyRecent : t.explorer.emptySearch(query)}
           </li>
         )}
       </ul>
       {favoritesUnavailable && <p className="border-t border-line px-4 py-2 text-xs text-alert">{t.explorer.unavailable}</p>}
+      {filter === "recent" && recentUnavailable && <p role="alert" className="border-t border-line px-4 py-2 text-xs text-alert">{t.explorer.recentUnavailable}</p>}
     </section>
   );
 }

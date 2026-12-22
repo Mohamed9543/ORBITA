@@ -2,7 +2,9 @@
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { BODY_TEXT, LANG_COOKIE, MESSAGES, THEME_KEY, formatter, type Locale } from "@/i18n";
+import { LANG_COOKIE, MESSAGES, THEME_KEY, formatter, type BodyText, type Locale } from "@/i18n";
+import type { BodyId } from "@/lib/bodies";
+import { RedisDataContext } from "./RedisDataContext";
 
 type Theme = "light" | "dark";
 type ThemeOrigin = { x: number; y: number };
@@ -111,5 +113,7 @@ export function usePrefs() {
 /** Messages, formatters and localized body texts for the current language. */
 export function useI18n() {
   const { locale } = usePrefs();
-  return useMemo(() => ({ locale, t: MESSAGES[locale], fmt: formatter(locale), bodies: BODY_TEXT[locale] }), [locale]);
+  const data = useContext(RedisDataContext);
+  // The connection screen uses only interface messages until Redis provides the body texts.
+  return useMemo(() => ({ locale, t: MESSAGES[locale], fmt: formatter(locale), bodies: data?.text[locale] ?? {} as Record<BodyId, BodyText> }), [locale, data]);
 }

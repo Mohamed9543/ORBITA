@@ -34,7 +34,7 @@ export function toOverview(p: Vec3, out: Vec3 = [0, 0, 0]): Vec3 {
 }
 
 /** Display radius in the overview: enlarged, monotonic in the true radius ("tailles agrandies"). */
-export function overviewRadius(body: Body): number {
+export function overviewRadius(body: Pick<Body, "id" | "radiusKm">): number {
   if (body.id === "sun") return 2.2;
   return 0.5 * (body.radiusKm / 6371) ** 0.45;
 }

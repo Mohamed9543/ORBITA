@@ -1,5 +1,5 @@
 "use client";
-import { PLANET_IDS, type PlanetId } from "@/lib/bodies";
+import { PLANET_IDS, type PlanetId } from "@/lib/body-ids";
 import { DAY_MS, RANGE_END, RANGE_START, interpolate, type Sample, type Vec3 } from "@/lib/ephemeris";
 
 /**
@@ -24,6 +24,8 @@ class EphemerisClient {
   private from = 0;
   private to = 0;
   private inflight: Promise<void> | null = null;
+  private controller: AbortController | null = null;
+  private generation = 0;
   private listeners = new Set<() => void>();
   status: EphemerisStatus = { loading: false, error: null, source: null, redis: null, redisMs: 0, commands: [], requests: 0 };
 
@@ -35,6 +37,20 @@ class EphemerisClient {
   private setStatus(patch: Partial<EphemerisStatus>) {
     this.status = { ...this.status, ...patch };
     this.listeners.forEach((l) => l());
+  }
+
+  /** Discard previously loaded data when Redis is unavailable. */
+  clear() {
+    this.generation++;
+    this.controller?.abort();
+    this.controller = null;
+    this.inflight = null;
+    this.samples = null;
+    this.from = 0;
+    this.to = 0;
+    if (this.status.source !== null || this.status.loading) {
+      this.setStatus({ loading: false, source: null, redis: "down", redisMs: 0, commands: [] });
+    }
   }
 
   covers(t: number) {
@@ -63,10 +79,13 @@ class EphemerisClient {
     to = Math.min(RANGE_END, to);
     this.setStatus({ loading: true });
     const url = `/api/ephemeris?from=${new Date(from).toISOString()}&to=${new Date(to).toISOString()}`;
-    this.inflight = fetch(url)
+    const generation = this.generation;
+    this.controller = new AbortController();
+    this.inflight = fetch(url, { signal: this.controller.signal, cache: "no-store" })
       .then(async (res) => {
         const json = await res.json();
-        if (!res.ok) throw new Error(json.message ?? `HTTP ${res.status}`);
+        if (generation !== this.generation) return;
+        if (!res.ok || json.source !== "redis") throw new Error(json.message ?? `HTTP ${res.status}`);
         const data = json.data as Record<PlanetId, Sample[]>;
         if (merge && this.samples) {
           for (const id of PLANET_IDS) this.samples[id] = mergeSamples(this.samples[id], data[id]);
@@ -87,9 +106,16 @@ class EphemerisClient {
           requests: this.status.requests + 1,
         });
       })
-      .catch((err: Error) => this.setStatus({ loading: false, error: err.message }))
+      .catch((err: Error) => {
+        if (generation !== this.generation) return;
+        this.clear();
+        this.setStatus({ loading: false, error: err.message, redis: "down" });
+      })
       .finally(() => {
-        this.inflight = null;
+        if (generation === this.generation) {
+          this.inflight = null;
+          this.controller = null;
+        }
       });
     return this.inflight;
   }

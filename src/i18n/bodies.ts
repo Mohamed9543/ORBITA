@@ -1,10 +1,7 @@
 import type { BodyId } from "@/lib/bodies";
 import type { Locale } from "./config";
 
-/**
- * Localized text of each body. Scientific values are language-independent and live in
- * src/lib/bodies.ts (seed) and in the Redis hash orbita:body:{id}; only words are translated here.
- */
+/** Seed translations imported into the Redis body hashes. */
 export type BodyText = {
   name: string;
   classification: string;
@@ -221,12 +218,3 @@ const FR: Record<BodyId, BodyText> = {
 };
 
 export const BODY_TEXT: Record<Locale, Record<BodyId, BodyText>> = { en: EN, fr: FR };
-
-const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
-
-/** Search matches a body's name in either language, so "Terre" finds Earth in the English interface. */
-export function matchesBody(id: BodyId, query: string, locale: Locale) {
-  const q = norm(query.trim());
-  if (!q) return true;
-  return [EN[id].name, FR[id].name, BODY_TEXT[locale][id].classification].some((s) => norm(s).includes(q));
-}

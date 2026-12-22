@@ -4,6 +4,7 @@ import "@fontsource/spectral/400.css";
 import "@fontsource/spectral/500.css";
 import "./globals.css";
 import { PreferencesProvider } from "@/components/providers/Preferences";
+import { RedisDataProvider } from "@/components/providers/RedisData";
 import { MESSAGES, THEME_KEY } from "@/i18n";
 import { getLocale } from "@/i18n/server";
 
@@ -37,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
-        <PreferencesProvider initialLocale={locale}>{children}</PreferencesProvider>
+        <PreferencesProvider initialLocale={locale}><RedisDataProvider>{children}</RedisDataProvider></PreferencesProvider>
       </body>
     </html>
   );

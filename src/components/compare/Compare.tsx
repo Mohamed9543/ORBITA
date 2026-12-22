@@ -1,13 +1,16 @@
 "use client";
-import { ArrowLeftRight, Database } from "lucide-react";
+import { ArrowLeftRight, Bookmark, Database, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AU_KM, BODIES, BODY_BY_ID, type BodyId } from "@/lib/bodies";
+import { AU_KM, BODY_IDS, type BodyId } from "@/lib/body-ids";
+import { BODY_VISUALS } from "@/lib/body-visuals";
 import { METRIC_IDS, type MetricId } from "@/lib/metrics";
 import { useI18n } from "@/components/providers/Preferences";
+import { useRedisData } from "@/components/providers/RedisData";
 import { BodyThumb } from "@/components/ui/BodyThumb";
 import { AstroBackdrop, AstroBanner } from "@/components/ui/AstroBackdrop";
-import { IconButton, SelectField } from "@/components/ui/controls";
+import { Button, IconButton, SelectField } from "@/components/ui/controls";
 import type { Formatter, Messages } from "@/i18n";
+import type { SavedComparison } from "@/lib/saved-comparison";
 
 type Side = { id: BodyId; name: string; value: number | null };
 type CompareRes = { data: { metric: MetricId; unit: string; a: Side; b: Side }; ratio?: number; source: "redis" | "snapshot"; redisMs: number; commands: string[]; error?: string };
@@ -33,8 +36,44 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
   const [metric, setMetric] = useState<MetricId>(initialMetric);
   const [res, setRes] = useState<CompareRes | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SavedComparison[] | null>(null);
+  const [saveError, setSaveError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const hasSun = a === "sun" || b === "sun";
   const m = hasSun && ORBITAL.includes(metric) ? "radius" : metric;
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/api/comparisons", { signal: ctrl.signal, cache: "no-store" })
+      .then(async (r) => {
+        const json = await r.json();
+        if (!r.ok) throw new Error("Redis unavailable");
+        setSaved(json.data);
+        setSaveError(false);
+      })
+      .catch((e: Error) => { if (e.name !== "AbortError") setSaveError(true); });
+    return () => ctrl.abort();
+  }, []);
+
+  const matches = (item: SavedComparison, left = a, right = b, measurement = m) =>
+    item.a === left && item.b === right && item.metric === measurement;
+  const isSaved = saved?.some((item) => matches(item)) ?? false;
+  async function saveComparison(item: SavedComparison, keep: boolean) {
+    setSaving(true);
+    try {
+      const response = await fetch("/api/comparisons", {
+        method: keep ? "POST" : "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(item),
+      });
+      const json = await response.json();
+      if (!response.ok) throw new Error("Redis unavailable");
+      setSaved(json.data);
+      setSaveError(false);
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     window.history.replaceState(null, "", `?a=${a}&b=${b}&metric=${m}`);
@@ -58,7 +97,7 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
   const B = bodies[b];
   const pickA = (v: BodyId) => (v === b ? (setB(a), setA(v)) : setA(v));
   const pickB = (v: BodyId) => (v === a ? (setA(b), setB(v)) : setB(v));
-  const bodyOptions = BODIES.map((x) => ({ value: x.id, label: bodies[x.id].name, icon: <BodyThumb body={x} size={20} /> }));
+  const bodyOptions = BODY_IDS.map((id) => ({ value: id, label: bodies[id].name, icon: <BodyThumb body={BODY_VISUALS[id]} size={20} /> }));
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6 lg:pt-12">
@@ -71,7 +110,7 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
           value={a}
           onChange={(v) => pickA(v as BodyId)}
           options={bodyOptions}
-          leading={<BodyThumb body={BODY_BY_ID[a]} size={20} />}
+          leading={<BodyThumb body={BODY_VISUALS[a]} size={20} />}
           className="min-w-0"
         />
         <IconButton
@@ -89,7 +128,7 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
           value={b}
           onChange={(v) => pickB(v as BodyId)}
           options={bodyOptions}
-          leading={<BodyThumb body={BODY_BY_ID[b]} size={20} />}
+          leading={<BodyThumb body={BODY_VISUALS[b]} size={20} />}
           className="min-w-0"
         />
       </div>
@@ -113,6 +152,27 @@ export function Compare({ initialA, initialB, initialMetric }: { initialA: BodyI
             );
           })}
         </div>
+
+      <section className="mt-5 border-t border-line pt-4" aria-label={t.compare.savedTitle}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-medium text-fg">{t.compare.savedTitle}</h2>
+            <p className="mt-1 text-xs text-fg-2">{t.compare.savedHelp}</p>
+          </div>
+          <Button size="sm" icon={<Bookmark size={14} />} busy={saving} disabled={saving || saved === null || a === b} onClick={() => void saveComparison({ a, b, metric: m }, !isSaved)} aria-pressed={isSaved}>
+            {isSaved ? t.compare.unsave : t.compare.save}
+          </Button>
+        </div>
+        {saveError && <p role="alert" className="mt-2 text-sm text-alert">{t.compare.saveError}</p>}
+        {saved && saved.length > 0 && <ul className="mt-3 flex flex-wrap gap-2">
+          {saved.map((item) => <li key={`${item.a}:${item.b}:${item.metric}`} className="flex items-center rounded-control border border-line bg-raised">
+            <button type="button" className="px-2.5 py-1.5 text-left text-xs text-fg-2 hover:text-fg" onClick={() => { setA(item.a); setB(item.b); setMetric(item.metric); }}>
+              {bodies[item.a].name} / {bodies[item.b].name} · {t.compare.metrics[item.metric].label}
+            </button>
+            <IconButton size={32} label={t.compare.remove} disabled={saving} onClick={() => void saveComparison(item, false)}><X size={13} /></IconButton>
+          </li>)}
+        </ul>}
+      </section>
       </div>
 
       <p className="mb-3 mt-7 text-sm font-medium text-fg-2">{t.compare.metric}</p>
@@ -208,9 +268,10 @@ function useSize<T extends HTMLElement>() {
 /** Both bodies at the same scale: the larger one fills the stage, the smaller is a true fraction of it. */
 function DiscStage({ a, b }: { a: BodyId; b: BodyId }) {
   const { t, fmt, bodies } = useI18n();
+  const { bodiesById } = useRedisData();
   const [ref, { w, h }] = useSize<HTMLDivElement>();
-  const ra = BODY_BY_ID[a].radiusKm;
-  const rb = BODY_BY_ID[b].radiusKm;
+  const ra = bodiesById[a].radiusKm;
+  const rb = bodiesById[b].radiusKm;
   const big = Math.max(ra, rb);
   // Saturn's rings reach 2.27 radii: leave room for them.
   const ringRoom = a === "saturn" || b === "saturn" ? 2.27 : 1.15;
@@ -227,7 +288,7 @@ function DiscStage({ a, b }: { a: BodyId; b: BodyId }) {
         ].map((x) => (
           <figure key={x.id} className="flex flex-col items-center">
             <div className="relative flex items-center justify-center" style={{ minHeight: maxD }}>
-              <BodyThumb body={BODY_BY_ID[x.id]} size={x.d} animated />
+              <BodyThumb body={BODY_VISUALS[x.id]} size={x.d} animated />
               {x.d < 6 && <span aria-hidden className="absolute h-6 w-6 rounded-full border border-dashed border-[#f2b45e]/80" />}
             </div>
             <figcaption className="mt-4 text-center">
@@ -276,7 +337,7 @@ function BarStage({ a, b, metric, res }: { a: BodyId; b: BodyId; metric: MetricI
           <div key={x.id}>
             <div className="mb-2 flex items-baseline justify-between gap-4">
               <span className="flex items-center gap-2 font-serif text-lg text-space-fg">
-                <BodyThumb body={BODY_BY_ID[x.id]} size={20} />
+                <BodyThumb body={BODY_VISUALS[x.id]} size={20} />
                 {bodies[x.id].name}
               </span>
               <span className="num text-sm text-space-fg/70">{x.v != null ? fmtValue(fmt, metric, x.v) : "—"}</span>

@@ -2,7 +2,7 @@
 import { ArrowUpRight, ChevronDown, Crosshair, Info, Minus, Plus, Scale, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { AU_KM, type BodyId, type PlanetId } from "@/lib/bodies";
+import { AU_KM, type BodyId, type PlanetId } from "@/lib/body-ids";
 import type { Vec3 } from "@/lib/ephemeris";
 import type { BodyProfile } from "@/lib/profile";
 import { ephemeris } from "@/lib/client/ephemeris-client";

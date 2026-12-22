@@ -3,7 +3,9 @@ import dynamic from "next/dynamic";
 import { Compass, List, Minus, Plus, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BodyId } from "@/lib/bodies";
-import { useEphemerisStatus, useFavorites, useProfiles } from "@/lib/client/hooks";
+import { useEphemerisStatus, useFavorites } from "@/lib/client/hooks";
+import { useRecentBodies } from "@/lib/client/use-recent-bodies";
+import { useRedisData } from "@/components/providers/RedisData";
 import { timeStore } from "@/lib/client/time-store";
 import { useI18n } from "@/components/providers/Preferences";
 import { Header } from "@/components/ui/Header";
@@ -40,8 +42,10 @@ export default function Observatory() {
       return false;
     }
   });
-  const { res: profiles } = useProfiles();
+  const { profiles, bodiesById } = useRedisData();
   const fav = useFavorites();
+  const recent = useRecentBodies();
+  const recordRecent = recent.record;
   const status = useEphemerisStatus();
   const openButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
@@ -51,14 +55,15 @@ export default function Observatory() {
   }, []);
 
   const { mainRef, stageRef, value: stageInsets } = useStageInsets();
-  const profile = useMemo(() => profiles?.data.find((p) => p.id === selected) ?? null, [profiles, selected]);
+  const profile = useMemo(() => profiles.find((p) => p.id === selected) ?? null, [profiles, selected]);
 
   const select = useCallback((id: BodyId) => {
     setSelected(id);
+    recordRecent(id);
     setSheetCollapsed(false);
     // On small screens the explorer is a drawer: close it so the planet and its profile are visible.
     if (!isDesktop()) setExplorerOpen(false);
-  }, []);
+  }, [recordRecent]);
 
   const closeExplorer = useCallback(() => {
     setExplorerOpen(false);
@@ -89,7 +94,7 @@ export default function Observatory() {
       <main id="main" ref={mainRef} className="relative min-h-0 flex-1 bg-space">
         <div className="absolute inset-0" role="region" aria-label={t.scene.region}>
           {webgl ? (
-            <SolarScene selected={selected} onSelect={select} resetSignal={resetSignal} reducedMotion={reducedMotion} insets={stageInsets} />
+            <SolarScene selected={selected} onSelect={select} resetSignal={resetSignal} reducedMotion={reducedMotion} insets={stageInsets} bodiesById={bodiesById} />
           ) : (
             <div className="absolute" style={stageInsets}>
               <OrbitMap2D selected={selected} onSelect={select} />
@@ -108,6 +113,9 @@ export default function Observatory() {
                   favorites={fav.ids}
                   onToggleFavorite={fav.toggle}
                   favoritesUnavailable={fav.unavailable}
+                  recent={recent.ids}
+                  recentUnavailable={recent.unavailable}
+                  onClearRecent={recent.clear}
                   onClose={closeExplorer}
                 />
               </div>
@@ -157,7 +165,7 @@ export default function Observatory() {
             <div className="obs-inspector pointer-events-auto flex min-h-0 flex-col max-lg:max-h-[38dvh] lg:w-[360px]">
               <Inspector
                 profile={profile}
-                source={profiles?.source ?? null}
+                source="redis"
                 saved={fav.ids.includes(selected)}
                 onToggleFavorite={() => fav.toggle(selected)}
                 onFocus={() => setResetSignal((n) => n + 1)}

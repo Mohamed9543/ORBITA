@@ -11,10 +11,10 @@ Built for TP10, part 2 (NoSQL course): a real application that uses Redis, with 
 | 3D Solar System | Sun and 8 planets with textures, Saturn's rings, osculating orbits, labels, camera focus on a planet, overview reset | Sorted sets `orbita:eph:{planet}` |
 | Time explorer | Date picker, play / pause / reverse, 5 speeds, 2000 → 2040 ribbon, "Today", UTC time, playing / paused / loading / at-limit states, space bar = play | `ZRANGEBYSCORE` on a time window |
 | Scientific profile | Radius, mass, gravity, semi-major axis, period, rotation, obliquity, temperature, moons, atmosphere, NASA source + date; live distance to the Sun and Earth | Hash `orbita:body:{id}` (`HGETALL`) |
-| Compare | Two bodies, 5 measurements, presets, swap, deep links (`?a=earth&b=jupiter&metric=radius`), discs at true common scale, linear bars, ratio + sentence + volume / weight example | Hash fields read with `HMGET` |
-| Explorer | Accent-insensitive search in both languages, selection, favourites (anonymous cookie); a drawer on small screens | Set `orbita:fav:{visitor}` |
+| Compare | Two bodies, 5 measurements, presets, swap, deep links, true-scale discs, ratios and saved comparisons | Hash fields read with `HMGET`; result cache and a sorted set for saved comparisons |
+| Explorer | Accent-insensitive search in both languages, favourites and recent selections; a drawer on small screens | Set `orbita:fav:{visitor}` and sorted set `orbita:recent:{visitor}` |
 | Data & Redis | Live key inventory (type, size, TTL), counters, activity log, recent commands, refresh from JPL (cache MISS → HIT), snapshot reload | All structures |
-| Fallbacks | Redis down → local JPL snapshot, clearly labelled; no WebGL → 2D orbit map (`?vue=2d` forces it) | — |
+| Availability | Redis is required for scientific data and saved selections. Without WebGL, a 2D orbit map uses the same Redis data (`?vue=2d` forces it). | Redis required |
 
 ## Stack
 
@@ -51,7 +51,7 @@ docker compose up -d redis
 npm run dev
 ```
 
-Open http://localhost:3000. On the first API request the app loads the snapshot and the NASA profiles into Redis by itself (a lock prevents double loading). To reload on demand: the "Recharger l'instantané" button on `/data`, or `npm run seed` while the app runs.
+Open http://localhost:3000. On the first API request the app imports the snapshot and NASA profiles into Redis (a lock prevents double loading). Existing datasets are upgraded with missing translation and sampling fields. To reload on demand, use the reload button on `/data` or `npm run seed` while the app runs. If Redis is unavailable, the app shows a connection screen and retries automatically. The old snapshot fallback is retained in comments and helper functions for reference; runtime requests never serve it.
 
 Optional Redis GUI: `docker compose --profile inspect up -d`, then http://localhost:5540 (host `orbita-redis`, port 6379).
 
@@ -79,15 +79,18 @@ npm test
 | Key | Type | Content | Commands | Lifetime |
 |---|---|---|---|---|
 | `orbita:eph:{planet}` | Sorted set | score = time (Unix ms), member = `t\|x\|y\|z\|vx\|vy\|vz` (au, au/day) | `ZADD`, `ZRANGEBYSCORE`, `ZREVRANGEBYSCORE … LIMIT 0 1` (bracket samples), `ZREMRANGEBYSCORE`, `RENAME` | persistent |
-| `orbita:body:{id}` | Hash | one field per measurement (`radius_km`, `mass_kg`, …) | `HSET`, `HGETALL`, `HMGET` | persistent |
+| `orbita:body:{id}` | Hash | measurements, English and French descriptions, and sampling metadata | `HSET`, `HGETALL`, `HMGET` | persistent |
 | `orbita:fav:{visitorUUID}` | Set | saved body ids | `SADD`, `SREM`, `SMEMBERS`, `EXPIRE` (in `MULTI`) | 90 days, renewed on each change |
+| `orbita:comparisons:{visitorUUID}` | Sorted set | 12 most recently saved comparisons, ordered by save time | `ZADD`, `ZREVRANGE`, `ZREM`, `ZREMRANGEBYRANK` | 90 days, renewed on save |
+| `orbita:recent:{visitorUUID}` | Sorted set | 8 most recently selected bodies, ordered by selection time | `ZADD`, `ZREVRANGE`, `ZREMRANGEBYRANK` | 90 days, renewed on selection |
+| `orbita:cache:compare:{a}:{b}:{metric}` | String | comparison result | `GET`, `SET … EX 900` | 15 min |
 | `orbita:cache:horizons:{planet}:{start}:{stop}:{step}d` | String | raw JPL answer (JSON) | `GET`, `SET … EX 86400`, `TTL` | 24 h |
 | `orbita:log` | List | activity events (JSON: type, French fallback text, structured `data` the UI renders in the visitor's language) | `LPUSH` + `LTRIM 0 99` (in `MULTI`), `LRANGE` | capped at 100 |
 | `orbita:stats` | Hash | `api_calls`, `cache_hit`, `cache_miss`, `refresh_ok`, `refresh_fail` | `HINCRBY`, `HGETALL` | persistent |
 | `orbita:meta` | Hash | dataset version, source, retrieval date, refresh dates | `HSET`, `HGET` | persistent |
 | `orbita:lock:seed` | String | seed lock token | `SET NX EX 60`, Lua compare-and-delete | 60 s |
 
-Persistent data survives a restart (AOF on). Cached data (`orbita:cache:*`) and favourites expire by TTL. Redis is only accessed on the server (`src/server/`, `import "server-only"`). Every API answer carries `source` (`redis` or `snapshot`), the Redis time and the exact commands executed.
+Persistent data survives a restart (AOF on). Caches and visitor data expire by TTL. Redis is only accessed on the server (`src/server/`, `import "server-only"`). Data responses include `source: "redis"`, the Redis time and the commands executed. The committed snapshot is an import source for initial setup and explicit reloads, never a runtime substitute for Redis.
 
 ## Data sources
 
@@ -135,6 +138,6 @@ See [docs/Demo-ORBITA.md](docs/Demo-ORBITA.md) (4 minutes, real dates).
 
 - The ephemerides cover 2000 → 2040; other dates are refused with a message.
 - Only the Sun and the 8 planets (no moons, dwarf planets or exoplanets).
-- The live JPL refresh covers today ± 30 days; the rest comes from the committed snapshot.
-- Favourites are tied to an anonymous browser cookie, not to an account.
+- The live JPL refresh covers today ± 30 days; the rest is served from the seeded Redis dataset.
+- Favourites, saved comparisons and recent selections are tied to an anonymous browser cookie, not an account.
 - The 3D view needs WebGL; without it a 2D top-down map is shown.

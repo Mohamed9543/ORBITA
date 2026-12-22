@@ -3,35 +3,35 @@ import type { BodyProfile } from "./profile";
 /** Comparable measurements. Each maps to exactly one Redis hash field with one scientific definition. */
 export const METRICS = {
   radius: {
-    label: "Rayon",
+    label: "Radius",
     field: "radius_km",
     unit: "km",
-    definition: "Rayon moyen volumétrique : rayon d'une sphère de même volume.",
+    definition: "Volumetric mean radius: the radius of a sphere with the same volume.",
   },
   mass: {
-    label: "Masse",
+    label: "Mass",
     field: "mass_kg",
     unit: "kg",
-    definition: "Masse totale du corps.",
+    definition: "Total mass of the body.",
   },
   gravity: {
-    label: "Gravité",
+    label: "Gravity",
     field: "gravity_ms2",
     unit: "m/s²",
     definition:
-      "Gravité de surface moyenne. Pour les géantes, mesurée au niveau de pression 1 bar ; pour le Soleil, à l'équateur.",
+      "Mean surface gravity, at the 1 bar level for giant planets and at the equator for the Sun.",
   },
   period: {
-    label: "Période orbitale",
+    label: "Orbital period",
     field: "orbital_period_days",
-    unit: "jours",
-    definition: "Période sidérale : durée d'une révolution complète autour du Soleil.",
+    unit: "days",
+    definition: "Sidereal period: time for one complete orbit around the Sun.",
   },
   distance: {
-    label: "Distance au Soleil",
+    label: "Distance from the Sun",
     field: "semimajor_axis_km",
     unit: "km",
-    definition: "Demi-grand axe de l'orbite : distance moyenne au Soleil.",
+    definition: "Semi-major axis of the orbit.",
   },
 } as const;
 

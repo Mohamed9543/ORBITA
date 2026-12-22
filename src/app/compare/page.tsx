@@ -3,7 +3,7 @@ import { Header } from "@/components/ui/Header";
 import { Compare } from "@/components/compare/Compare";
 import { MESSAGES } from "@/i18n";
 import { getLocale } from "@/i18n/server";
-import { isBodyId, type BodyId } from "@/lib/bodies";
+import { isBodyId, type BodyId } from "@/lib/body-ids";
 import { isMetricId, type MetricId } from "@/lib/metrics";
 
 export async function generateMetadata(): Promise<Metadata> {

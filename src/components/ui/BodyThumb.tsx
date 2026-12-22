@@ -4,7 +4,7 @@ import type { Body } from "@/lib/bodies";
  * Planet disc: the real texture clipped to a circle, with a terminator shadow scaled to the disc so
  * it reads as a sphere at any size. `animated` eases size changes (comparison view).
  */
-export function BodyThumb({ body, size = 28, animated = false }: { body: Body; size?: number; animated?: boolean }) {
+export function BodyThumb({ body, size = 28, animated = false }: { body: Pick<Body, "id" | "texture" | "tint">; size?: number; animated?: boolean }) {
   const isSun = body.id === "sun";
   const s = Math.max(size, 1);
   const motion = animated ? "transition-[width,height,box-shadow] duration-700 ease-out-quart" : "";

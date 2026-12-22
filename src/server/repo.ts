@@ -1,12 +1,14 @@
 import "server-only";
 import type Redis from "ioredis";
-import { BODIES, BODY_BY_ID, PLANET_IDS, type BodyId, type PlanetId } from "@/lib/bodies";
-import { DAY_MS, STEP_DAYS, type Sample } from "@/lib/ephemeris";
-import { METRICS, type MetricId } from "@/lib/metrics";
-import { fromHash, profileOf, toHash, type BodyProfile } from "@/lib/profile";
+import { BODIES } from "@/lib/bodies";
+import { BODY_IDS, PLANET_IDS, isBodyId, type BodyId, type PlanetId } from "@/lib/body-ids";
+import { DAY_MS, type Sample } from "@/lib/ephemeris";
+import { METRICS, METRIC_IDS, type MetricId } from "@/lib/metrics";
+import { fromHash, localizedHash, PROFILE_SCHEMA, profileOf, toHash, type BodyProfile } from "@/lib/profile";
 import { fetchVectors, LiveDisabled } from "./horizons";
 import { FAVORITES_TTL_S, HORIZONS_CACHE_TTL_S, LOG_MAX, keys } from "./keys";
 import { decodeSample, encodeSample, loadSnapshot, type Snapshot } from "./snapshot";
+import { comparisonMember, parseComparison, type SavedComparison } from "@/lib/saved-comparison";
 
 /** Every function receives a (traced) ioredis client; nothing here catches connection errors. */
 type R = Redis;
@@ -33,15 +35,32 @@ export const bump = (r: R, field: string, by = 1) => r.hincrby(keys.stats, field
  * Loads the JPL snapshot and the NASA profiles into Redis unless this dataset version is already
  * there. A NX lock stops two requests/processes from seeding at once; `orbita:meta` is written
  * LAST, so a seed that crashes half-way is simply redone. Returns "seeding" when another seed holds
- * the lock (the caller then serves the in-process snapshot instead of waiting).
+ * the lock (the caller can retry once the load has finished).
  */
 export async function ensureSeeded(r: R, force = false): Promise<"ready" | "seeded" | "seeding"> {
-  const snap = await loadSnapshot();
-  if (!force && (await r.hget(keys.meta, "dataset_version")) === snap.retrievedAt) return "ready";
+  // Normal requests use the Redis marker. The local file is only an import source for a new or explicit reload.
+  const [version, schema] = await r.hmget(keys.meta, "dataset_version", "profile_schema");
+  if (!force && version && schema === PROFILE_SCHEMA) return "ready";
   const token = crypto.randomUUID();
   if ((await r.set(keys.seedLock, token, "EX", 60, "NX")) !== "OK") return "seeding";
   try {
-    await seed(r, snap);
+    if (!force && version) {
+      // Upgrade existing Redis profiles without replacing their scientific measurements.
+      const snap = await loadSnapshot();
+      const p = r.pipeline();
+      for (const body of BODIES) {
+        for (const [field, value] of Object.entries(localizedHash(body.id))) p.hsetnx(keys.body(body.id), field, value);
+      }
+      for (const id of PLANET_IDS) p.hsetnx(keys.body(id), "step_days", String(snap.bodies[id].stepDays));
+      p.hsetnx(keys.meta, "grid_origin_ms", String(Date.parse(snap.sampledRange.start)));
+      const results = await p.exec();
+      if (results?.some(([err]) => err)) throw new Error("Profile migration failed");
+      await r.hset(keys.meta, "profile_schema", PROFILE_SCHEMA);
+    } else {
+      const snap = await loadSnapshot();
+      await r.hdel(keys.meta, "dataset_version", "profile_schema");
+      await seed(r, snap);
+    }
   } finally {
     // Release only our own lock (it may have expired and been taken by someone else).
     await r.eval(
@@ -66,12 +85,20 @@ async function seed(r: R, snap: Snapshot) {
     }
     // RENAME swaps the full index atomically: readers never see a half-filled sorted set.
     p.rename(keys.ephTmp(id), keys.eph(id));
-    await p.exec();
+    const result = await p.exec();
+    if (result?.some(([err]) => err)) throw new Error(`Orbit seed failed: ${id}`);
     total += samples.length;
   }
   const p = r.pipeline();
-  for (const body of BODIES) p.del(keys.body(body.id)).hset(keys.body(body.id), toHash(body));
-  await p.exec();
+  for (const body of BODIES) {
+    p.del(keys.body(body.id)).hset(keys.body(body.id), toHash(body));
+    if (body.id !== "sun") p.hset(keys.body(body.id), "step_days", String(snap.bodies[body.id].stepDays));
+  }
+  const profiles = await p.exec();
+  if (profiles?.some(([err]) => err)) throw new Error("Profile seed failed");
+  // A reload changes the source measurements, so discard previous comparison results.
+  const compareKeys = BODY_IDS.flatMap((a) => BODY_IDS.flatMap((b) => METRIC_IDS.map((metric) => keys.compareCache(a, b, metric))));
+  await r.del(...compareKeys);
   await r.hset(keys.meta, {
     source: snap.source,
     retrieved_at: snap.retrievedAt,
@@ -80,12 +107,14 @@ async function seed(r: R, snap: Snapshot) {
     frame: snap.frame,
     time_scale: snap.timeScale,
     units: `${snap.units.position}, ${snap.units.velocity}`,
-    profiles_source: "NASA NSSDCA Planetary Fact Sheets (récupérées le 2026-12-19)",
+    profiles_source: "NASA NSSDCA Planetary Fact Sheets (retrieved 2026-12-19)",
     samples_total: String(total),
     seeded_at: new Date().toISOString(),
+    profile_schema: PROFILE_SCHEMA,
+    grid_origin_ms: String(Date.parse(snap.sampledRange.start)),
     dataset_version: snap.retrievedAt, // written last: marks the seed as complete
   });
-  await logEvent(r, "seed", `${total} échantillons JPL + ${BODIES.length} profils chargés`, { samples: total, bodies: BODIES.length });
+  await logEvent(r, "seed", `Loaded ${total} JPL samples and ${BODIES.length} profiles`, { samples: total, bodies: BODIES.length });
 }
 
 // ───────────────────────── ephemeris window (sorted sets) ─────────────────────────
@@ -112,11 +141,12 @@ export async function getWindow(r: R, from: number, to: number): Promise<Window>
       return members as string[];
     });
     out[id] = [...before, ...inside, ...after].map(decodeSample);
+    if (out[id].length < 2 || out[id][0][0] > from || out[id].at(-1)![0] < to) throw new Error(`Incomplete Redis orbit: ${id}`);
   });
   return out;
 }
 
-/** Same window computed from the in-process snapshot (used when Redis is unavailable). */
+/** Previous fallback retained for reference; runtime routes do not call this helper. */
 export async function getWindowFromSnapshot(from: number, to: number): Promise<Window> {
   const snap = await loadSnapshot();
   const out = {} as Window;
@@ -134,12 +164,15 @@ export async function getWindowFromSnapshot(from: number, to: number): Promise<W
 
 export async function getProfiles(r: R): Promise<BodyProfile[]> {
   const p = r.pipeline();
-  for (const b of BODIES) p.hgetall(keys.body(b.id));
+  for (const id of BODY_IDS) p.hgetall(keys.body(id));
   const res = (await p.exec()) ?? [];
-  return BODIES.map((b, i) => {
+  return BODY_IDS.map((id, i) => {
     const [err, h] = res[i];
     if (err) throw err;
-    return fromHash(b.id, h as Record<string, string>) ?? profileOf(b);
+    const profile = fromHash(id, h as Record<string, string>);
+    // Previous fallback: return profile ?? profileOf(BODY_BY_ID[id]);
+    if (!profile) throw new Error(`Missing Redis profile: ${id}`);
+    return profile;
   });
 }
 
@@ -167,12 +200,13 @@ export async function compare(r: R, a: BodyId, b: BodyId, metric: MetricId): Pro
     .hmget(keys.body(b), "name", field)
     .exec()) ?? []) as [Error | null, (string | null)[]][];
   if (ea || eb) throw ea ?? eb;
+  if (!va[0] || !vb[0]) throw new Error("Missing Redis body profile");
   const num = (v: string | null) => (v == null ? null : Number(v));
   const result = {
     metric,
     unit: METRICS[metric].unit,
-    a: { id: a, name: va[0] ?? BODY_BY_ID[a].name, value: num(va[1]) },
-    b: { id: b, name: vb[0] ?? BODY_BY_ID[b].name, value: num(vb[1]) },
+    a: { id: a, name: va[0], value: num(va[1]) },
+    b: { id: b, name: vb[0], value: num(vb[1]) },
   };
   await r.pipeline()
     .set(cacheKey, JSON.stringify(result), "EX", 900)
@@ -197,17 +231,42 @@ export async function setFavorite(r: R, visitor: string, body: BodyId, saved: bo
   return (res?.at(-1)?.[1] as BodyId[]) ?? [];
 }
 
+/** A visitor's most recent saved comparisons, stored as a capped sorted set. */
+export async function getSavedComparisons(r: R, visitor: string): Promise<SavedComparison[]> {
+  const members = await r.zrevrange(keys.comparisons(visitor), 0, 11);
+  return members.map(parseComparison).filter((item): item is SavedComparison => item !== null);
+}
+
+export async function setSavedComparison(r: R, visitor: string, item: SavedComparison, saved: boolean) {
+  const key = keys.comparisons(visitor);
+  const p = r.multi();
+  if (saved) p.zadd(key, Date.now(), comparisonMember(item)).zremrangebyrank(key, 0, -13).expire(key, FAVORITES_TTL_S);
+  else p.zrem(key, comparisonMember(item));
+  await p.exec();
+  return getSavedComparisons(r, visitor);
+}
+
+/** The eight most recently explored bodies, most recent first. */
+export async function getRecentBodies(r: R, visitor: string): Promise<BodyId[]> {
+  return (await r.zrevrange(keys.recent(visitor), 0, 7)).filter(isBodyId);
+}
+
+export async function recordRecentBody(r: R, visitor: string, body: BodyId) {
+  const key = keys.recent(visitor);
+  await r.multi().zadd(key, Date.now(), body).zremrangebyrank(key, 0, -9).expire(key, FAVORITES_TTL_S).exec();
+  return getRecentBodies(r, visitor);
+}
+
 // ───────────────────────── live refresh from JPL (string cache + sorted set) ─────────────────────────
 
-const GRID_ORIGIN = Date.UTC(1999, 8, 1); // first sample of the snapshot grid
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /** Deterministic refresh window: today ±30 days, snapped to the body's snapshot grid. */
-export function refreshWindow(body: PlanetId, now = Date.now()) {
-  const step = STEP_DAYS[body] * DAY_MS;
-  const start = GRID_ORIGIN + Math.floor((now - 30 * DAY_MS - GRID_ORIGIN) / step) * step;
-  const stop = GRID_ORIGIN + Math.ceil((now + 30 * DAY_MS - GRID_ORIGIN) / step) * step;
-  return { start: isoDay(start), stop: isoDay(stop), stepDays: STEP_DAYS[body], from: start, to: stop };
+export function refreshWindow(stepDays: number, origin: number, now = Date.now()) {
+  const step = stepDays * DAY_MS;
+  const start = origin + Math.floor((now - 30 * DAY_MS - origin) / step) * step;
+  const stop = origin + Math.ceil((now + 30 * DAY_MS - origin) / step) * step;
+  return { start: isoDay(start), stop: isoDay(stop), stepDays, from: start, to: stop };
 }
 
 export type RefreshResult = { body: PlanetId; cached: boolean; ttl: number; samples: number; key: string; window: string };
@@ -218,17 +277,22 @@ export type RefreshResult = { body: PlanetId; cached: boolean; ttl: number; samp
  * sorted set inside MULTI (ZREMRANGEBYSCORE + ZADD) so a time never holds two different samples.
  */
 export async function refreshFromHorizons(r: R, body: PlanetId, allowFetch = true): Promise<RefreshResult> {
-  const w = refreshWindow(body);
+  const [[name, horizonsId, stepRaw], originRaw] = await Promise.all([
+    r.hmget(keys.body(body), "name", "horizons_id", "step_days"), r.hget(keys.meta, "grid_origin_ms"),
+  ]);
+  const stepDays = Number(stepRaw), origin = Number(originRaw);
+  if (!name || !horizonsId || !stepRaw || !originRaw || !Number.isFinite(stepDays) || stepDays <= 0 || !Number.isFinite(origin)) throw new Error("Missing Redis body profile or sampling metadata");
+  const w = refreshWindow(stepDays, origin);
   const cacheKey = keys.horizonsCache(body, w.start, w.stop, w.stepDays);
   const cached = await r.get(cacheKey);
   if (cached) {
     await bump(r, "cache_hit");
-    await logEvent(r, "cache_hit", `${BODY_BY_ID[body].name} — réponse JPL servie depuis Redis`, { body });
+    await logEvent(r, "cache_hit", `${name} — JPL response served from Redis`, { body });
     return { body, cached: true, ttl: await r.ttl(cacheKey), samples: (JSON.parse(cached) as Sample[]).length, key: cacheKey, window: `${w.start} → ${w.stop}` };
   }
   await bump(r, "cache_miss");
   if (!allowFetch) throw new LiveDisabled();
-  const samples = await fetchVectors(BODY_BY_ID[body].horizonsId, w.start, w.stop, w.stepDays);
+  const samples = await fetchVectors(horizonsId, w.start, w.stop, w.stepDays);
   const members: (string | number)[] = [];
   for (const s of samples) members.push(s[0], encodeSample(s));
   await r
@@ -239,7 +303,7 @@ export async function refreshFromHorizons(r: R, body: PlanetId, allowFetch = tru
     .hset(keys.meta, `refreshed_${body}`, new Date().toISOString())
     .exec();
   await bump(r, "refresh_ok");
-  await logEvent(r, "refresh", `${BODY_BY_ID[body].name} — ${samples.length} échantillons JPL mis à jour (${w.start} → ${w.stop})`, {
+  await logEvent(r, "refresh", `${name} — updated ${samples.length} JPL samples (${w.start} → ${w.stop})`, {
     body,
     samples: samples.length,
     window: `${w.start} → ${w.stop}`,

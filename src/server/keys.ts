@@ -9,6 +9,10 @@ export const keys = {
   body: (b: BodyId) => `orbita:body:${b}`,
   /** Set — bodies saved by one visitor (anonymous UUID from the `orbita_vid` cookie). */
   fav: (visitorId: string) => `orbita:fav:${visitorId}`,
+  /** Sorted set — saved comparisons, ordered by the time they were saved. */
+  comparisons: (visitorId: string) => `orbita:comparisons:${visitorId}`,
+  /** Sorted set — recently explored bodies, ordered by last selection. */
+  recent: (visitorId: string) => `orbita:recent:${visitorId}`,
   /** String with TTL — normalized JSON of one live JPL Horizons response. */
   horizonsCache: (b: PlanetId, start: string, stop: string, stepDays: number) =>
     `orbita:cache:horizons:${b}:${start}:${stop}:${stepDays}d`,

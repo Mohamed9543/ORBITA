@@ -33,7 +33,7 @@ if (process.env.NODE_ENV !== "production") g.orbitaRedis = redis;
 
 export class RedisUnavailable extends Error {
   constructor() {
-    super("Redis indisponible");
+    super("Redis unavailable");
   }
 }
 

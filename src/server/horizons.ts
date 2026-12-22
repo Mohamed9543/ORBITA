@@ -33,18 +33,18 @@ export function horizonsUrl(command: string, start: string, stop: string, stepDa
 
 /** Parses the `result` text of a VECTORS/CSV response. Throws HorizonsError on any unexpected shape. */
 export function parseVectors(result: unknown): Sample[] {
-  if (typeof result !== "string") throw new HorizonsError("réponse Horizons sans champ result");
+  if (typeof result !== "string") throw new HorizonsError("Horizons response has no result field");
   const start = result.indexOf("$$SOE");
   const end = result.indexOf("$$EOE");
-  if (start < 0 || end < start) throw new HorizonsError("bloc $$SOE…$$EOE absent");
+  if (start < 0 || end < start) throw new HorizonsError("Missing $$SOE…$$EOE block");
   const rows = result.slice(start + 5, end).trim().split("\n").filter(Boolean);
-  if (rows.length === 0) throw new HorizonsError("aucun échantillon");
+  if (rows.length === 0) throw new HorizonsError("No samples returned");
   return rows.map((line) => {
     const c = line.split(",").map((s) => s.trim());
     const jd = Number(c[0]);
     const v = c.slice(2, 8).map(Number);
     if (!Number.isFinite(jd) || v.length !== 6 || v.some((n) => !Number.isFinite(n))) {
-      throw new HorizonsError(`ligne illisible : ${line.slice(0, 60)}`);
+      throw new HorizonsError(`Unreadable row: ${line.slice(0, 60)}`);
     }
     const t = Math.round((jd - JD_UNIX_EPOCH) * 86_400_000);
     return [t, ...v] as Sample;
@@ -59,12 +59,12 @@ export async function fetchVectors(command: string, start: string, stop: string,
       cache: "no-store",
     });
   } catch (err) {
-    throw new HorizonsError(err instanceof Error && err.name === "TimeoutError" ? "délai dépassé (10 s)" : "réseau indisponible");
+    throw new HorizonsError(err instanceof Error && err.name === "TimeoutError" ? "Request timed out (10 s)" : "Network unavailable");
   }
-  if (res.status === 503 || res.status === 429) throw new HorizonsError(`service saturé (HTTP ${res.status})`);
+  if (res.status === 503 || res.status === 429) throw new HorizonsError(`Service busy (HTTP ${res.status})`);
   if (!res.ok) throw new HorizonsError(`HTTP ${res.status}`);
   const json = (await res.json().catch(() => null)) as { result?: unknown; error?: string } | null;
-  if (!json) throw new HorizonsError("JSON invalide");
+  if (!json) throw new HorizonsError("Invalid JSON");
   if (json.error) throw new HorizonsError(json.error);
   return parseVectors(json.result);
 }

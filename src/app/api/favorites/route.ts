@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { isBodyId, type BodyId } from "@/lib/bodies";
+import { isBodyId, type BodyId } from "@/lib/body-ids";
 import { errorResponse, fail, sameOrigin, validVisitor, VISITOR_COOKIE, withRedis } from "@/server/api";
 import { FAVORITES_TTL_S } from "@/server/keys";
 import { getFavorites, setFavorite } from "@/server/repo";
@@ -8,9 +8,8 @@ import { getFavorites, setFavorite } from "@/server/repo";
 /** GET /api/favorites — the visitor's saved bodies (Redis set). No cookie yet → empty list. */
 export async function GET() {
   const visitor = validVisitor((await cookies()).get(VISITOR_COOKIE)?.value);
-  if (!visitor) return Response.json({ data: [], redis: "up", source: "redis", redisMs: 0, commands: [] });
   try {
-    return Response.json(await withRedis((r) => getFavorites(r, visitor), undefined, { seed: false }));
+    return Response.json(await withRedis((r) => visitor ? getFavorites(r, visitor) : Promise.resolve([]), { seed: false }));
   } catch (err) {
     return errorResponse(err);
   }
@@ -19,9 +18,9 @@ export async function GET() {
 const body = z.object({ body: z.string().refine(isBodyId) });
 
 async function mutate(req: Request, saved: boolean) {
-  if (!sameOrigin(req)) return fail(403, "forbidden", "Origine refusée.");
+  if (!sameOrigin(req)) return fail(403, "forbidden", "Origin refused.");
   const parsed = body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return fail(400, "bad_request", "Corps attendu : { body: <identifiant> }.");
+  if (!parsed.success) return fail(400, "bad_request", "Expected { body: <identifier> }.");
   const jar = await cookies();
   let visitor = validVisitor(jar.get(VISITOR_COOKIE)?.value);
   if (!visitor) {
@@ -31,7 +30,7 @@ async function mutate(req: Request, saved: boolean) {
   }
   try {
     const id = visitor;
-    return Response.json(await withRedis((r) => setFavorite(r, id, parsed.data.body as BodyId, saved), undefined, { seed: false }));
+    return Response.json(await withRedis((r) => setFavorite(r, id, parsed.data.body as BodyId, saved), { seed: false }));
   } catch (err) {
     return errorResponse(err);
   }

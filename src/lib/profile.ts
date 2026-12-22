@@ -1,11 +1,25 @@
 /**
  * Scientific profile as stored in the Redis hash `orbita:body:{id}` and returned by the API.
- * src/lib/bodies.ts is only the seed source; at runtime profiles are read from Redis
- * (or from the same seed when Redis is down, flagged `source: "snapshot"`).
+ * The seed supplies initial values; runtime profiles and translations are read from Redis.
  */
 import type { Body, BodyId } from "./bodies";
+import { BODY_TEXT, type BodyText } from "@/i18n/bodies";
+import type { Locale } from "@/i18n/config";
 
-export type BodyProfile = Omit<Body, "texture" | "tint">;
+export type BodyProfile = Omit<Body, "texture" | "tint"> & { localized: Record<Locale, BodyText> };
+export const PROFILE_SCHEMA = "3";
+const LOCALES = ["en", "fr"] as const;
+const TEXT_KEYS = ["name", "classification", "description", "atmosphere", "temperatureNote", "gravityNote", "rotationNote", "subject", "of"] as const;
+
+/** Initial translation fields for import into the body hash. */
+export function localizedHash(id: BodyId): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const locale of LOCALES) for (const key of TEXT_KEYS) {
+    const value = BODY_TEXT[locale][id][key];
+    if (value != null) fields[`text_${locale}_${fieldName(key)}`] = value;
+  }
+  return fields;
+}
 
 const NUMERIC = [
   "radiusKm",
@@ -41,7 +55,7 @@ export const fieldName = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLower
 
 /** Body → flat hash. Absent values (null/undefined) are simply not written: HGET returns nil. */
 export function toHash(body: Body): Record<string, string> {
-  const h: Record<string, string> = {};
+  const h: Record<string, string> = localizedHash(body.id);
   for (const k of [...NUMERIC, ...TEXT]) {
     const v = body[k];
     if (v != null) h[fieldName(k)] = String(v);
@@ -52,10 +66,22 @@ export function toHash(body: Body): Record<string, string> {
 /** Flat hash → profile. Returns null when the hash is empty or misses a required field. */
 export function fromHash(id: BodyId, h: Record<string, string>): BodyProfile | null {
   if (!h || !h.name || !h.radius_km) return null;
+  const requiredNumbers = ["radiusKm", "massKg", "gravityMs2", "escapeVelocityKms", "densityKgM3", "rotationHours", "meanTemperatureC"];
+  if (requiredNumbers.some((key) => !h[fieldName(key)] || !Number.isFinite(Number(h[fieldName(key)])))) return null;
+  const localized = {} as Record<Locale, BodyText>;
+  for (const locale of LOCALES) {
+    const text = Object.fromEntries(TEXT_KEYS.flatMap((key) => {
+      const value = h[`text_${locale}_${fieldName(key)}`];
+      return value == null ? [] : [[key, value]];
+    })) as BodyText;
+    if (!text.name || !text.classification || !text.description || !text.atmosphere || !text.temperatureNote || !text.subject || !text.of) return null;
+    localized[locale] = text;
+  }
   const num = (k: string) => (h[fieldName(k)] != null ? Number(h[fieldName(k)]) : null);
   const txt = (k: string) => h[fieldName(k)] ?? undefined;
   return {
     id,
+    localized,
     name: h.name,
     classification: h.classification ?? "",
     horizonsId: h.horizons_id ?? "",
@@ -85,5 +111,5 @@ export function fromHash(id: BodyId, h: Record<string, string>): BodyProfile | n
 export function profileOf(body: Body): BodyProfile {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { texture, tint, ...profile } = body;
-  return profile;
+  return { ...profile, localized: { en: BODY_TEXT.en[body.id], fr: BODY_TEXT.fr[body.id] } };
 }

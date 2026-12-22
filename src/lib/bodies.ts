@@ -12,18 +12,8 @@
  * - orbitalPeriodDays: sidereal orbit period (days); semimajorAxisKm: semimajor axis (km).
  * - rotationHours: sidereal rotation period, negative = retrograde.
  */
-export type BodyId =
-  | "sun"
-  | "mercury"
-  | "venus"
-  | "earth"
-  | "mars"
-  | "jupiter"
-  | "saturn"
-  | "uranus"
-  | "neptune";
-
-export type PlanetId = Exclude<BodyId, "sun">;
+import type { BodyId } from "./body-ids";
+export { BODY_IDS, PLANET_IDS, isBodyId, AU_KM, type BodyId, type PlanetId } from "./body-ids";
 
 export type Body = {
   id: BodyId;
@@ -312,7 +302,3 @@ export const BODIES: Body[] = [
 ];
 
 export const BODY_BY_ID = Object.fromEntries(BODIES.map((b) => [b.id, b])) as Record<BodyId, Body>;
-export const PLANET_IDS = BODIES.filter((b) => b.id !== "sun").map((b) => b.id as PlanetId);
-export const isBodyId = (v: unknown): v is BodyId => typeof v === "string" && v in BODY_BY_ID;
-
-export const AU_KM = 149_597_870.7; // IAU 2012 exact definition

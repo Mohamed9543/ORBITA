@@ -16,8 +16,8 @@ const recent = (g.orbitaRecent ??= []);
 export const recentCommands = () => recent.slice(0, 50);
 
 const COMMANDS = new Set([
-  "zadd", "zrangebyscore", "zrevrangebyscore", "zremrangebyscore", "zcard", "rename", "del",
-  "hset", "hgetall", "hmget", "hget", "hincrby", "hlen", "sadd", "srem", "smembers", "scard",
+  "zadd", "zrangebyscore", "zrevrangebyscore", "zremrangebyscore", "zrevrange", "zrem", "zremrangebyrank", "zcard", "rename", "del",
+  "hset", "hsetnx", "hdel", "hgetall", "hmget", "hget", "hincrby", "hlen", "sadd", "srem", "smembers", "scard",
   "expire", "set", "get", "ttl", "strlen", "lpush", "ltrim", "lrange", "llen", "type", "ping",
   "exists", "scan", "info", "eval",
 ]);

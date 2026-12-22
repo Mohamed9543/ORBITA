@@ -3,7 +3,8 @@ import { CameraControls, useProgress, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { BODIES, BODY_BY_ID, PLANET_IDS, type Body, type BodyId, type PlanetId } from "@/lib/bodies";
+import type { Body } from "@/lib/bodies";
+import { BODY_IDS, PLANET_IDS, type BodyId, type PlanetId } from "@/lib/body-ids";
 import { osculatingOrbit, type Vec3 } from "@/lib/ephemeris";
 import { ephemeris } from "@/lib/client/ephemeris-client";
 import { timeStore } from "@/lib/client/time-store";
@@ -18,6 +19,7 @@ type Props = {
   reducedMotion: boolean;
   /** Canvas area hidden by panels: the camera centres and fits the scene in what remains. */
   insets: Insets;
+  bodiesById: Record<BodyId, Body>;
 };
 
 const SPACE = "#030405";
@@ -47,14 +49,14 @@ export default function SolarScene(props: Props) {
           <Starfield />
         </Suspense>
         <Suspense fallback={null}>
-          <Sun onSelect={props.onSelect} />
+          <Sun body={props.bodiesById.sun} onSelect={props.onSelect} />
           {PLANET_IDS.map((id) => (
-            <Planet key={id} body={BODY_BY_ID[id]} selected={props.selected === id} onSelect={props.onSelect} reducedMotion={props.reducedMotion} />
+            <Planet key={id} body={props.bodiesById[id]} selected={props.selected === id} onSelect={props.onSelect} reducedMotion={props.reducedMotion} />
           ))}
         </Suspense>
-        <Orbits selected={props.selected} />
-        <LabelProjector selected={props.selected} />
-        <CameraRig selected={props.selected} resetSignal={props.resetSignal} reducedMotion={props.reducedMotion} insets={props.insets} />
+        <Orbits selected={props.selected} bodiesById={props.bodiesById} />
+        <LabelProjector selected={props.selected} bodiesById={props.bodiesById} />
+        <CameraRig selected={props.selected} resetSignal={props.resetSignal} reducedMotion={props.reducedMotion} insets={props.insets} bodiesById={props.bodiesById} />
       </Canvas>
       <SceneLabels selected={props.selected} onSelect={props.onSelect} />
       <LoadingOverlay />
@@ -111,15 +113,18 @@ function Starfield() {
   const maxTextureSize = useThree((s) => s.gl.capabilities.maxTextureSize);
   const highResolution = maxTextureSize >= 8192 && typeof window !== "undefined" && window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches;
   const tex = useTexture(`/textures/nasa-starmap-2020-${highResolution ? "8k" : "4k"}.webp`, srgb);
+  const skyTexture = useMemo(() => {
+    const copy = tex.clone();
+    copy.wrapS = THREE.RepeatWrapping;
+    copy.needsUpdate = true;
+    return copy;
+  }, [tex]);
   const uniforms = useMemo(() => ({
-    skyMap: { value: tex },
+    skyMap: { value: skyTexture },
     projectionInverse: { value: camera.projectionMatrixInverse },
     cameraWorld: { value: camera.matrixWorld },
-  }), [tex, camera]);
-  useEffect(() => {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.needsUpdate = true;
-  }, [tex]);
+  }), [skyTexture, camera]);
+  useEffect(() => () => skyTexture.dispose(), [skyTexture]);
   return (
     <mesh frustumCulled={false} renderOrder={-1000}>
       <planeGeometry args={[2, 2]} />
@@ -151,8 +156,7 @@ const pointer = {
   onPointerOut: () => (document.body.style.cursor = ""),
 };
 
-function Sun({ onSelect }: { onSelect: (id: BodyId) => void }) {
-  const body = BODY_BY_ID.sun;
+function Sun({ body, onSelect }: { body: Body; onSelect: (id: BodyId) => void }) {
   const tex = useTexture(body.texture, srgb);
   const glow = useGlowTexture();
   const mesh = useRef<THREE.Mesh>(null);
@@ -340,7 +344,7 @@ const PRIORITY: BodyId[] = ["sun", "earth", "jupiter", "saturn", "mars", "venus"
 const labelTmp = new THREE.Vector3();
 const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
 
-function LabelProjector({ selected }: { selected: BodyId | null }) {
+function LabelProjector({ selected, bodiesById }: { selected: BodyId | null; bodiesById: Record<BodyId, Body> }) {
   const order = useMemo(() => (selected ? [selected, ...PRIORITY.filter((id) => id !== selected)] : PRIORITY), [selected]);
   useFrame(({ camera, size }) => {
     placed.length = 0;
@@ -349,7 +353,7 @@ function LabelProjector({ selected }: { selected: BodyId | null }) {
       const p = scenePositions.get(id);
       if (!el || !p) continue;
       const v = labelTmp.copy(p);
-      v.y += labelOffset(BODY_BY_ID[id]);
+      v.y += labelOffset(bodiesById[id]);
       v.project(camera);
       let shown = sceneVisible.get(id) !== false && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
       if (shown) {
@@ -375,22 +379,22 @@ function SceneLabels({ selected, onSelect }: { selected: BodyId | null; onSelect
   const { bodies } = useI18n();
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      {BODIES.map((b) => (
+      {BODY_IDS.map((id) => (
         <button
-          key={b.id}
+          key={id}
           ref={(el) => {
-            if (el) labelNodes.set(b.id, el);
-            else labelNodes.delete(b.id);
+            if (el) labelNodes.set(id, el);
+            else labelNodes.delete(id);
           }}
           type="button"
           tabIndex={-1}
-          onClick={() => onSelect(b.id)}
-          style={{ visibility: "hidden", textShadow: b.id === selected ? undefined : "0 1px 3px #000c" }}
+          onClick={() => onSelect(id)}
+          style={{ visibility: "hidden", textShadow: id === selected ? undefined : "0 1px 3px #000c" }}
           className={`pointer-events-auto absolute left-0 top-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs transition-colors ${
-            b.id === selected ? "bg-[#f2b45e] font-medium text-[#0b0f19]" : "text-space-fg/80 hover:text-space-fg"
+            id === selected ? "bg-[#f2b45e] font-medium text-[#0b0f19]" : "text-space-fg/80 hover:text-space-fg"
           }`}
         >
-          {bodies[b.id].name}
+          {bodies[id].name}
         </button>
       ))}
     </div>
@@ -398,7 +402,7 @@ function SceneLabels({ selected, onSelect }: { selected: BodyId | null; onSelect
 }
 
 /** Osculating Kepler ellipses, recomputed from the JPL state vector as simulated time moves. */
-function Orbits({ selected }: { selected: BodyId | null }) {
+function Orbits({ selected, bodiesById }: { selected: BodyId | null; bodiesById: Record<BodyId, Body> }) {
   const lines = useMemo(
     () =>
       PLANET_IDS.map(() => {
@@ -412,10 +416,16 @@ function Orbits({ selected }: { selected: BodyId | null }) {
   const lastT = useRef<number>(Number.NaN);
   const lastRequests = useRef(-1);
   const incomplete = useRef(true);
+  useEffect(() => { incomplete.current = true; }, [bodiesById]);
   useEffect(() => () => lines.forEach((l) => (l.geometry.dispose(), (l.material as THREE.Material).dispose())), [lines]);
 
   useFrame(() => {
     const t = timeStore.get().t;
+    if (ephemeris.status.source !== "redis") {
+      lines.forEach((line) => { line.visible = false; });
+      incomplete.current = true;
+      return;
+    }
     const req = ephemeris.status.requests;
     // Rebuild after 60 simulated days, on new data, or while some orbit still waits for its data.
     if (Math.abs(t - lastT.current) < 60 * 86_400_000 && req === lastRequests.current && !incomplete.current) return;
@@ -430,7 +440,7 @@ function Orbits({ selected }: { selected: BodyId | null }) {
         incomplete.current = true;
         return;
       }
-      const pts = osculatingOrbit(state, BODY_BY_ID[id].massKg, 256);
+      const pts = osculatingOrbit(state, bodiesById[id].massKg, 256);
       const attr = line.geometry.attributes.position as THREE.BufferAttribute;
       pts.forEach((p, k) => {
         toOverview(p, tmpScene);
@@ -468,7 +478,7 @@ const HALF_FOV = THREE.MathUtils.degToRad(21);
 const FRAMING: Partial<Record<BodyId, number>> = { sun: 5.5, saturn: 6.4, jupiter: 4.2, earth: 4.4 };
 const ELEVATION: Partial<Record<BodyId, number>> = { saturn: 0.62 }; // look down on the rings
 
-function CameraRig({ selected, resetSignal, reducedMotion, insets }: { selected: BodyId | null; resetSignal: number; reducedMotion: boolean; insets: Insets }) {
+function CameraRig({ selected, resetSignal, reducedMotion, insets, bodiesById }: { selected: BodyId | null; resetSignal: number; reducedMotion: boolean; insets: Insets; bodiesById: Record<BodyId, Body> }) {
   const controls = useRef<CameraControls>(null);
   const followUntil = useRef(0);
   const last = useRef(new THREE.Vector3());
@@ -512,7 +522,7 @@ function CameraRig({ selected, resetSignal, reducedMotion, insets }: { selected:
       return;
     }
     const target = scenePositions.get(selected) ?? new THREE.Vector3();
-    const body = BODY_BY_ID[selected];
+    const body = bodiesById[selected];
     // Fit by the narrower side of the free area so the body never ends up behind a panel.
     const fit = Math.max(1, size.height / freeH, (size.height / freeW) * 1.25);
     const dist = Math.max(overviewRadius(body) * (FRAMING[selected] ?? 5) * fit, 1.6);
@@ -524,7 +534,7 @@ function CameraRig({ selected, resetSignal, reducedMotion, insets }: { selected:
     last.current.copy(target);
     followUntil.current = performance.now() + (smooth ? 900 : 0);
     // The free area is read through homeDist/fit; resetSignal re-frames on demand.
-  }, [selected, resetSignal, reducedMotion, homeDist, size.height, freeW, freeH]);
+  }, [selected, resetSignal, reducedMotion, homeDist, size.height, freeW, freeH, bodiesById]);
 
   // Keep the selected body centred while time runs (after the focus transition has settled).
   // Only the delta is applied, so a manual orbit around the planet is preserved.

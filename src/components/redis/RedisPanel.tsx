@@ -6,7 +6,8 @@ import { AstroBanner } from "@/components/ui/AstroBackdrop";
 import { BodyThumb } from "@/components/ui/BodyThumb";
 import { Button, SelectField, StatusNote } from "@/components/ui/controls";
 import { useI18n } from "@/components/providers/Preferences";
-import { BODY_BY_ID, PLANET_IDS, isBodyId, type PlanetId } from "@/lib/bodies";
+import { PLANET_IDS, isBodyId, type PlanetId } from "@/lib/body-ids";
+import { BODY_VISUALS } from "@/lib/body-visuals";
 import type { Messages } from "@/i18n";
 
 type KeyInfo = { key: string; type: string; ttl: number; size: number };
@@ -26,6 +27,8 @@ const FAMILIES = [
   { match: /^orbita:eph:/, pattern: "orbita:eph:{planet}", kind: "zset", role: "eph", life: "persistent", ops: "ZRANGEBYSCORE · ZCARD" },
   { match: /^orbita:body:/, pattern: "orbita:body:{id}", kind: "hash", role: "body", life: "persistent", ops: "HGETALL · HMGET" },
   { match: /^orbita:fav:/, pattern: "orbita:fav:{visitor}", kind: "set", role: "fav", life: "fav", ops: "SADD · SREM · SMEMBERS" },
+  { match: /^orbita:comparisons:/, pattern: "orbita:comparisons:{visitor}", kind: "zset", role: "savedCompare", life: "fav", ops: "ZADD · ZREVRANGE · ZREM" },
+  { match: /^orbita:recent:/, pattern: "orbita:recent:{visitor}", kind: "zset", role: "recentBodies", life: "fav", ops: "ZADD · ZREVRANGE · ZREMRANGEBYRANK" },
   { match: /^orbita:cache:horizons:/, pattern: "orbita:cache:horizons:{…}", kind: "string", role: "cache", life: "cache", ops: "GET · SET" },
   { match: /^orbita:cache:compare:/, pattern: "orbita:cache:compare:{a}:{b}:{metric}", kind: "string", role: "compare", life: "cache", ops: "GET · SET" },
   { match: /^orbita:log$/, pattern: "orbita:log", kind: "list", role: "log", life: "capped", ops: "LPUSH · LRANGE · LTRIM" },
@@ -65,9 +68,9 @@ export function RedisPanel() {
   }, []);
 
   useEffect(() => {
-    void load();
+    const initial = setTimeout(() => void load(), 0);
     const timer = setInterval(() => void load(), 5000);
-    return () => clearInterval(timer);
+    return () => { clearTimeout(initial); clearInterval(timer); };
   }, [load]);
 
   const errorText = (code?: string) => t.errors[(code && code in t.errors ? code : "network") as keyof Messages["errors"]];
@@ -225,8 +228,8 @@ export function RedisPanel() {
             <p className="mt-1 text-base leading-relaxed text-fg-2">{t.redis.refreshIntro}</p>
             <div className="mt-3 flex items-end gap-2">
               <SelectField label={t.redis.planet} value={planet} onChange={(v) => setPlanet(v as PlanetId)}
-                options={PLANET_IDS.map((p) => ({ value: p, label: bodies[p].name, icon: <BodyThumb body={BODY_BY_ID[p]} size={18} /> }))}
-                leading={<BodyThumb body={BODY_BY_ID[planet]} size={18} />} className="min-w-0 flex-1" />
+                options={PLANET_IDS.map((p) => ({ value: p, label: bodies[p].name, icon: <BodyThumb body={BODY_VISUALS[p]} size={18} /> }))}
+                leading={<BodyThumb body={BODY_VISUALS[planet]} size={18} />} className="min-w-0 flex-1" />
               <Button variant="primary" onClick={refresh} disabled={busy !== null || down} busy={busy === "refresh"} icon={<DownloadCloud size={14} />}>
                 {busy === "refresh" ? t.redis.busy : t.redis.refresh}
               </Button>
